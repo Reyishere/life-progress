@@ -337,6 +337,12 @@ dialog:has(.food-dialog) { width: min(620px, calc(100vw - 24px)); }
 .ai-item input[type=checkbox] { width: auto; }
 .ai-item .fr-meta { grid-column: 2 / -1; }
 .grams-in { padding: 4px 6px; }
+.scan-tab { border-color: var(--accent); color: var(--accent); }
+.scanner { position: relative; border-radius: 14px; overflow: hidden; background: #000; aspect-ratio: 3 / 4; max-height: 58vh; width: 100%; }
+.scanner video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.scan-frame { position: absolute; left: 10%; right: 10%; top: 35%; height: 30%; border: 2px solid rgba(255, 255, 255, .9); border-radius: 12px;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, .35); }
+.scan-frame::after { content: ''; position: absolute; left: 6%; right: 6%; top: 50%; height: 2px; background: #ef4444; opacity: .8; }
 
 /* Charts */
 .chart { width: 100%; height: auto; display: block; overflow: visible; }

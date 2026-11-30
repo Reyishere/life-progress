@@ -229,10 +229,82 @@ function logRaw(item, meal, date) {
   (nut().log[date] ||= []).push({ id: uid(), meal, name: item.name, grams: item.grams, kcal: item.kcal, protein: item.protein, carbs: item.carbs, fat: item.fat });
 }
 
+/* ---------- Barcode scanning (camera) ---------- */
+const canScan = () => 'BarcodeDetector' in window && !!navigator.mediaDevices?.getUserMedia;
+function stopCamera(c) {
+  if (c?.stream) { c.stream.getTracks().forEach(t => t.stop()); c.stream = null; }
+}
+async function startScan() {
+  const c = addCtx;
+  if (!c) return;
+  c.scan = true; c.sel = null; c.torchOn = false;
+  renderAdd();
+  try {
+    const wanted = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
+    const supported = await BarcodeDetector.getSupportedFormats();
+    const det = new BarcodeDetector({ formats: wanted.filter(f => supported.includes(f)) });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    if (addCtx !== c || !c.scan) { stream.getTracks().forEach(t => t.stop()); return; }
+    c.stream = stream;
+    const v = $('#fa-video');
+    v.srcObject = stream;
+    await v.play();
+    const caps = stream.getVideoTracks()[0].getCapabilities?.() || {};
+    if (caps.torch) $('#fa-torch').hidden = false;
+    while (addCtx === c && c.scan) {
+      const codes = await det.detect(v).catch(() => []);
+      const hit = codes.find(x => /^\d{8,14}$/.test(x.rawValue));
+      if (hit) {
+        stopCamera(c);
+        navigator.vibrate?.(60);
+        await lookupScanned(hit.rawValue);
+        return;
+      }
+      await new Promise(r => setTimeout(r, 150));
+    }
+  } catch (e) {
+    stopCamera(c);
+    if (addCtx !== c) return;
+    c.scan = false; c.tab = 'search';
+    c.status = e.name === 'NotAllowedError'
+      ? 'Camera access was blocked. In Chrome: tap the icon left of the address (or App info → Permissions) and allow the camera, then try again.'
+      : 'Could not start the camera (' + (e.message || e.name) + '). You can type the barcode number here instead.';
+    renderAdd();
+  }
+}
+async function lookupScanned(code) {
+  const c = addCtx;
+  if (!c) return;
+  c.scan = false;
+  const mine = nut().foods.find(f => f.barcode === code);
+  if (mine) { c.sel = { food: mine, grams: mine.serving?.grams || 100 }; renderAdd(); $('#fa-grams')?.select(); return; }
+  c.tab = 'search'; c.sq = code; c.busy = true; c.results = null; c.status = '';
+  renderAdd();
+  try {
+    const res = await offBarcode(code);
+    if (addCtx !== c) return;
+    c.busy = false;
+    if (res.length) { c.sel = { food: res[0], grams: res[0].serving?.grams || 100 }; renderAdd(); $('#fa-grams')?.select(); return; }
+    c.tab = 'manual'; c.manualBarcode = code;
+    c.manualNote = `Barcode ${code} isn’t in the database yet. Enter the values from the label once and it will be found instantly next time.`;
+  } catch (e) {
+    if (addCtx !== c) return;
+    c.busy = false;
+    c.status = 'Could not look up the barcode. Check your internet connection. (' + e.message + ')';
+  }
+  renderAdd();
+}
+async function toggleTorch() {
+  const c = addCtx, track = c?.stream?.getVideoTracks()[0];
+  if (!track) return;
+  try { c.torchOn = !c.torchOn; await track.applyConstraints({ advanced: [{ torch: c.torchOn }] }); $('#fa-torch').classList.toggle('primary', c.torchOn); }
+  catch { toast('Light not available on this camera'); }
+}
+
 /* ---------- Add-food dialog ---------- */
 let addCtx = null;
 function openAddFood(date, meal) {
-  addCtx = { date, meal, tab: 'mine', q: '', sq: '', results: null, status: '', busy: false, sel: null, aiText: '', ai: null, aiErr: '' };
+  addCtx = { date, meal, tab: 'mine', q: '', sq: '', results: null, status: '', busy: false, sel: null, aiText: '', ai: null, aiErr: '', scan: false, stream: null, manualBarcode: '', manualNote: '' };
   renderAdd();
   const d = $('#modal');
   if (!d.open) d.showModal();
@@ -281,14 +353,14 @@ function tabBody() {
         <div class="row"><button type="button" class="btn primary" data-fa="ai-add">Add selected</button><span class="muted small" id="fa-ai-total"></span></div>` : ''}`;
   }
   // manual
-  return `<form id="fa-manual" class="stack" novalidate>
+  return `${c.manualNote ? `<p class="callout small" style="margin:0">${esc(c.manualNote)}</p>` : ''}<form id="fa-manual" class="stack" novalidate>
       <label class="field"><span>Food name</span><input name="name" required placeholder="e.g. Grandma’s goulash"></label>
       <div class="field-row"><label class="field"><span>Amount eaten (g)</span><input name="grams" type="number" step="any" value="100"></label>
         <label class="field"><span>Calories (kcal)</span><input name="kcal" type="number" step="any"></label></div>
       <div class="field-row"><label class="field"><span>Protein (g)</span><input name="protein" type="number" step="any" value="0"></label>
         <label class="field"><span>Carbs (g)</span><input name="carbs" type="number" step="any" value="0"></label></div>
       <div class="field-row"><label class="field"><span>Fat (g)</span><input name="fat" type="number" step="any" value="0"></label>
-        <label class="field"><span>Barcode (optional)</span><input name="barcode" inputmode="numeric" placeholder="for later scanning"></label></div>
+        <label class="field"><span>Barcode (optional)</span><input name="barcode" inputmode="numeric" placeholder="for later scanning" value="${esc(c.manualBarcode)}"></label></div>
       <label class="row small"><input type="checkbox" name="save" checked style="width:auto"> Save to My foods for next time</label>
       <div><button class="btn primary" type="submit">Add</button></div>
       <p class="small muted" style="margin:0">Enter values for the amount you ate. Tip: on a label, use the “per 100 g” column with amount 100.</p>
@@ -311,6 +383,12 @@ function amountStep() {
       <button type="button" class="btn primary" data-fa="add">Add to diary</button>
     </div>`;
 }
+const scannerHtml = () => `<div class="scanner"><video id="fa-video" playsinline muted autoplay></video><div class="scan-frame"></div></div>
+  <p class="small muted" style="margin:0;text-align:center">Point the camera at the barcode. It scans automatically.</p>
+  <div class="row" style="justify-content:center">
+    <button type="button" class="btn" data-fa="scan-stop">Cancel</button>
+    <button type="button" class="btn" id="fa-torch" data-fa="torch" hidden>🔦 Light</button>
+  </div>`;
 const calcHtml = m => `<b>${fmtKcal(m.kcal)} kcal</b><span>Protein ${m.protein} g</span><span>Carbs ${m.carbs} g</span><span>Fat ${m.fat} g</span>`;
 
 function renderAdd() {
@@ -319,7 +397,7 @@ function renderAdd() {
   $('#modal').innerHTML = `<div class="form food-dialog">
     <div class="row" style="flex-wrap:nowrap"><h2>Add to ${esc(mealName(c.meal))}</h2><span class="muted small">${c.date === dkey() ? 'today' : fmtDate(c.date)}</span><span class="spacer"></span>
       <button type="button" class="icon-btn" data-fa="close" aria-label="Close">✕</button></div>
-    ${c.sel ? amountStep() : `<div class="tabs" style="margin:0">${tabs.map(([id, l]) => `<button type="button" class="tab ${c.tab === id ? 'active' : ''}" data-fa="tab" data-id="${id}">${l}</button>`).join('')}</div>${tabBody()}`}
+    ${c.scan ? scannerHtml() : c.sel ? amountStep() : `<div class="tabs" style="margin:0">${canScan() ? '<button type="button" class="tab scan-tab" data-fa="scan">📷 Scan</button>' : ''}${tabs.map(([id, l]) => `<button type="button" class="tab ${c.tab === id ? 'active' : ''}" data-fa="tab" data-id="${id}">${l}</button>`).join('')}</div>${tabBody()}`}
   </div>`;
   if (c.tab === 'ai' && c.ai) updateAiTotal();
 }
@@ -340,7 +418,10 @@ async function addDialogClick(e) {
   if (!el) return;
   const c = addCtx, a = el.dataset.fa, n = nut();
   if (a === 'close') { $('#modal').close(); return; }
-  if (a === 'tab') { c.tab = el.dataset.id; renderAdd(); ($('#fa-q') || $('#fa-sq') || $('#fa-ai') || $('#fa-manual input'))?.focus(); return; }
+  if (a === 'scan') { startScan(); return; }
+  if (a === 'scan-stop') { c.scan = false; stopCamera(c); renderAdd(); return; }
+  if (a === 'torch') { toggleTorch(); return; }
+  if (a === 'tab') { c.tab = el.dataset.id; c.manualNote = ''; renderAdd(); ($('#fa-q') || $('#fa-sq') || $('#fa-ai') || $('#fa-manual input'))?.focus(); return; }
   if (a === 'back') { c.sel = null; renderAdd(); return; }
   if (a === 'pick') {
     const src = el.dataset.src, id = el.dataset.id;
@@ -458,7 +539,11 @@ function addDialogSubmit(e) {
   d.addEventListener('change', addDialogInput);
   d.addEventListener('keydown', addDialogKey);
   d.addEventListener('submit', addDialogSubmit);
-  d.addEventListener('close', () => { addCtx = null; });
+  d.addEventListener('close', () => {
+    if (d.open) return; // the dialog was reopened before this (async) event fired
+    if (addCtx) { addCtx.scan = false; stopCamera(addCtx); }
+    addCtx = null;
+  });
 })();
 
 /* ---------- Food page ---------- */
@@ -489,6 +574,7 @@ views.food = () => {
       <b style="min-width:150px;text-align:center">${k === today ? 'Today' : fmtDate(k, { weekday: 'short', month: 'short', day: 'numeric' })}</b>
       <button class="btn sm" data-action="food-day" data-date="${dkey(addDays(parseKey(k), 1))}" ${k >= today ? 'disabled' : ''}>›</button>
       ${k !== today ? `<button class="btn sm ghost" data-action="food-day" data-date="${today}">Today</button>` : ''}
+      ${canScan() ? '<button class="btn sm primary" data-action="food-scan">📷 Scan</button>' : ''}
     </div>
   </div>
 
@@ -570,6 +656,7 @@ views.food.after = () => {
 Object.assign(actions, {
   'food-day': d => { foodDate = d.date > dkey() ? dkey() : d.date; render(); },
   'food-add': d => openAddFood(foodDate, d.id),
+  'food-scan': () => { openAddFood(foodDate, foodDate === dkey() ? defaultMeal() : 'snack'); startScan(); },
   'food-targets': (d, el, e) => { e.preventDefault(); targetsForm(); },
   'food-targets-manual': () => targetsManual(),
   'food-del': d => { const l = nut().log[foodDate]; nut().log[foodDate] = l.filter(x => x.id !== d.id); commit(); },
