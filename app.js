@@ -1081,7 +1081,7 @@ const actions = {
   'del-goal': d => { const g = findGoal(d.id); if (g && confirm(`Delete goal “${g.title}”?`)) { state.goals = state.goals.filter(x => x !== g); commit(); } },
   'toggle-goal': d => {
     const g = findGoal(d.id); g.done = !g.done; g.doneDate = g.done ? dkey() : null;
-    commit(); if (g.done) toast('Goal achieved! 🎉');
+    commit(); if (g.done) { toast('Goal achieved! 🎉'); celebrate(); }
   },
   'goal-filter': d => { goalFilter = d.id; render(); },
   'log-goal': d => {
@@ -1100,7 +1100,9 @@ const actions = {
         g.current = value;
         (g.log = g.log || []).push({ date: dkey(), value, note: v.note });
         commit();
-        toast(goalPct(g) >= 1 && before < 1 ? 'Target reached! 🎉 Mark it achieved when ready.' : 'Progress logged ✓');
+        const reached = goalPct(g) >= 1 && before < 1;
+        toast(reached ? 'Target reached! 🎉 Mark it achieved when ready.' : 'Progress logged ✓');
+        if (reached) celebrate();
       },
     });
   },
@@ -1108,7 +1110,8 @@ const actions = {
     const k = d.date || dkey();
     navigator.vibrate?.(15);
     state.journal[k] = { ...(state.journal[k] || { text: '' }), mood: +d.mood, updated: Date.now() };
-    commit(); toast('Mood logged ' + MOODS.find(m => m.v === +d.mood).e);
+    justMood = +d.mood; commit(); justMood = null;
+    toast('Mood logged ' + MOODS.find(m => m.v === +d.mood).e);
   },
   'open-entry': (d, el, e) => {
     e.preventDefault(); journalDate = d.date;
@@ -1159,10 +1162,19 @@ document.addEventListener('click', e => {
 
 /* ---------- Router ---------- */
 function route() { const r = location.hash.slice(1); return views[r] ? r : 'today'; }
+let lastRendered = null, enterTimer = 0;
+let justMood = null; // the mood just picked gets a little "pop"
 function render() {
   const r = route();
   const y = window.scrollY;
-  $('#main').innerHTML = views[r]();
+  const main = $('#main');
+  main.innerHTML = views[r]();
+  // Entering a page (not re-rendering after a tap): cards glide in and rings sweep up.
+  if (r !== lastRendered) {
+    lastRendered = r;
+    main.classList.remove('page-enter'); void main.offsetWidth; main.classList.add('page-enter');
+    clearTimeout(enterTimer); enterTimer = setTimeout(() => main.classList.remove('page-enter'), 1400);
+  }
   views[r].after?.();
   $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.route === r));
   $('#more-btn').classList.toggle('active', !!$(`#nav-more [data-route="${r}"]`));

@@ -874,8 +874,9 @@ Object.assign(actions, {
   },
   'drink-kind': d => { drinkKind = d.id; render(); },
   'drink-add': d => {
-    const drink = addDrink(drinkKind, +d.id, foodDate);
-    commit(); toast(`${drink.icon} +${d.id} ml ${drink.name.toLowerCase()} · ${fmtL(waterTotal(foodDate))} today`);
+    const drink = DRINKS.find(x => x.id === drinkKind) || DRINKS[0];
+    waterWithCelebration(drink.id, +d.id, foodDate);
+    toast(`${drink.icon} +${d.id} ml ${tr(drink.name).toLowerCase()} · ${fmtL(waterTotal(foodDate))} ${tr('today')}`);
   },
   'drink-custom': () => {
     const drink = DRINKS.find(x => x.id === drinkKind) || DRINKS[0];

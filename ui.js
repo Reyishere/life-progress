@@ -42,12 +42,16 @@ function fold(title, body, { sub = '', open = false } = {}) {
 }
 
 /* ---------- Progress ring ---------- */
-function ring({ value, max, label, center, sub, color, href }) {
+function ring({ value, max, label, center, sub, grad, glow, href }) {
   const r = 34, c = 2 * Math.PI * r, p = max ? Math.min(1, value / max) : 0;
+  const id = 'rg-' + label.toLowerCase().replace(/\W/g, '');
+  const off = (c * (1 - p)).toFixed(1);
   return `<a class="ring" href="${href}">
     <svg viewBox="0 0 84 84" aria-hidden="true">
+      <defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${grad[0]}"/><stop offset="1" stop-color="${grad[1]}"/></linearGradient></defs>
       <circle cx="42" cy="42" r="${r}" class="ring-bg"/>
-      <circle cx="42" cy="42" r="${r}" class="ring-fg" style="stroke:${color}" stroke-dasharray="${(c * p).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 42 42)"/>
+      <circle cx="42" cy="42" r="${r}" class="ring-fg" stroke="url(#${id})" style="--c:${c.toFixed(1)};${p > 0 && glow ? `filter:drop-shadow(0 0 4px ${glow})` : ''}"
+        stroke-dasharray="${c.toFixed(1)} ${c.toFixed(1)}" stroke-dashoffset="${off}" transform="rotate(-90 42 42)"/>
     </svg>
     <span class="ring-center"><span>${center}</span></span>
     <span class="ring-label">${label}</span>
@@ -70,9 +74,9 @@ views.today = () => {
   const prev = dkey(addDays(parseKey(k), -1)), next = dkey(addDays(parseKey(k), 1));
 
   const rings = [
-    ring({ value: kcal, max: t?.kcal, label: 'Calories', center: fmtKcal(kcal), sub: t ? (kcal <= t.kcal ? `${fmtKcal(t.kcal - kcal)} left` : `${fmtKcal(kcal - t.kcal)} over`) : 'set a target', color: 'var(--c-food)', href: '#food' }),
-    ring({ value: water, max: wGoal, label: 'Water', center: fmtL(water).replace(' l', '<small>l</small>'), sub: `of ${fmtL(wGoal)}`, color: 'var(--c-water)', href: '#food' }),
-    ring({ value: doneN, max: counted.length, label: 'Habits', center: `${doneN}<small>/${counted.length}</small>`, sub: counted.length ? (doneN === counted.length ? 'all done 🎉' : `${counted.length - doneN} to go`) : 'none today', color: 'var(--c-habit)', href: '#habits' }),
+    ring({ value: kcal, max: t?.kcal, label: 'Calories', center: fmtKcal(kcal), sub: t ? (kcal <= t.kcal ? `${fmtKcal(t.kcal - kcal)} left` : `${fmtKcal(kcal - t.kcal)} over`) : 'set a target', grad: ['#ff6b3d', '#ffb341'], href: '#food' }),
+    ring({ value: water, max: wGoal, label: 'Water', center: fmtL(water).replace(' l', '<small>l</small>'), sub: `of ${fmtL(wGoal)}`, grad: ['#3dd9ff', '#7b61ff'], href: '#food' }),
+    ring({ value: doneN, max: counted.length, label: 'Habits', center: `${doneN}<small>/${counted.length}</small>`, sub: counted.length ? (doneN === counted.length ? 'all done 🎉' : `${counted.length - doneN} to go`) : 'none today', grad: ['#a3ff5e', '#5effc4'], glow: '#a3ff5e', href: '#habits' }),
   ].join('');
 
   const quick = [
@@ -131,7 +135,7 @@ views.today = () => {
 
   <div class="card">
     <div class="card-head"><h2>How do you feel?</h2>${mood ? `<a href="#journal" class="small" data-action="open-entry" data-date="${k}">Add a note</a>` : ''}</div>
-    <div class="moods mood-row">${MOODS.map(m => `<button class="mood ${mood === m.v ? 'on' : ''}" title="${m.l}" aria-label="${m.l}" data-action="quick-mood" data-mood="${m.v}" data-date="${k}">${m.e}</button>`).join('')}</div>
+    <div class="moods mood-row">${MOODS.map(m => `<button class="mood ${mood === m.v ? 'on' : ''}${mood === m.v && justMood === m.v ? ' pop' : ''}" title="${m.l}" aria-label="${m.l}" data-action="quick-mood" data-mood="${m.v}" data-date="${k}">${m.e}</button>`).join('')}</div>
   </div>
 
   ${insight ? `<a class="card insight-card tone-${insight.tone}" href="#insights"><span class="f-icon">${insight.icon}</span><span>${insight.text.replace(/<a [^>]*>|<\/a>/g, '')}</span>${icon('right', 'chev')}</a>` : ''}
@@ -206,6 +210,49 @@ views.progress = () => {
   </div>`;
 };
 
+/* ---------- Celebrations ---------- */
+// A short confetti burst (and a vibration) for real wins: all habits done, a goal reached, water goal hit.
+function celebrate(big = true) {
+  navigator.vibrate?.(big ? [20, 40, 30] : 18);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  document.getElementById('confetti')?.remove();
+  const cv = document.createElement('canvas');
+  cv.id = 'confetti';
+  document.body.appendChild(cv);
+  const dpr = Math.min(2, devicePixelRatio || 1), W = innerWidth, H = innerHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const ctx = cv.getContext('2d');
+  ctx.scale(dpr, dpr);
+  const colors = ['#a3ff5e', '#3dd9ff', '#ff8a3d', '#ff5c7a', '#7b61ff', '#ffffff'];
+  const parts = Array.from({ length: big ? 150 : 60 }, () => ({
+    x: W / 2 + (Math.random() - 0.5) * 90, y: H * 0.38,
+    vx: (Math.random() - 0.5) * (big ? 14 : 9), vy: -Math.random() * (big ? 14 : 10) - 4,
+    s: 4 + Math.random() * 5, r: Math.random() * 6, vr: (Math.random() - 0.5) * 0.3,
+    c: colors[Math.floor(Math.random() * colors.length)], round: Math.random() < 0.3,
+  }));
+  const t0 = performance.now();
+  const frame = t => {
+    const el = (t - t0) / 1000;
+    ctx.clearRect(0, 0, W, H);
+    for (const p of parts) {
+      p.vy += 0.35; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r);
+      ctx.globalAlpha = Math.max(0, 1 - el / 2.2); ctx.fillStyle = p.c;
+      if (p.round) { ctx.beginPath(); ctx.arc(0, 0, p.s / 2, 0, 7); ctx.fill(); } else ctx.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2);
+      ctx.restore();
+    }
+    if (el < 2.3) requestAnimationFrame(frame); else cv.remove();
+  };
+  requestAnimationFrame(frame);
+}
+// Adding water: celebrate when this drink reaches the daily goal.
+function waterWithCelebration(kind, ml, date) {
+  const before = waterTotal(date);
+  addDrink(kind, ml, date);
+  commit();
+  if (before < waterGoal() && waterTotal(date) >= waterGoal()) celebrate(false);
+}
+
 /* ---------- New day while the app stays open ---------- */
 // An installed app can sit in the background overnight. When it comes back on a new day,
 // pages that were showing "today" move to the new today instead of writing to yesterday.
@@ -245,7 +292,7 @@ Object.assign(actions, {
   'today-foodphoto': () => { foodDate = todayDate; startPhotoAdd(todayDate); },
   'today-scan': () => { foodDate = todayDate; openAddFood(todayDate, todayDate === dkey() ? defaultMeal() : 'snack'); startScan(); },
   'today-food': () => { foodDate = todayDate; openAddFood(todayDate, todayDate === dkey() ? defaultMeal() : 'snack'); },
-  'today-water': () => { addDrink('water', 250, todayDate); commit(); navigator.vibrate?.(15); toast(`💧 +250 ml · ${fmtL(waterTotal(todayDate))}`); },
+  'today-water': () => { navigator.vibrate?.(15); waterWithCelebration('water', 250, todayDate); toast(`💧 +250 ml · ${fmtL(waterTotal(todayDate))}`); },
   'today-weight': () => weightForm(location.hash === '#progress' ? dkey() : todayDate),
   'today-photo': () => openAddPhotos(todayDate),
   'today-journal': () => { journalDate = todayDate; location.hash = '#journal'; },

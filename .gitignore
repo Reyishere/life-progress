@@ -3,3 +3,6 @@
 # Backups exported from the app contain personal data — never publish them
 life-progress-backup-*.json
 *.json.bak
+
+# Design previews (local only)
+design/

@@ -93,9 +93,17 @@ function habitRateOn(k) {
   return hs.length ? hs.filter(h => hDone(h, k)).length / hs.length : null;
 }
 
+// All habits that count for day k are done (weekly ones count only on days they're done).
+function allHabitsDone(k) {
+  const counted = state.habits.filter(h => hDue(h, k) && (hSched(h).type !== 'weekly' || hDone(h, k)));
+  return counted.length > 0 && counted.every(h => hDone(h, k));
+}
+let justDoneHabit = null; // the row that was just completed gets a little "pop"
+
 /* ---------- Today row ---------- */
 function habitTodayRow(h, k) {
   const t = hTarget(h), c = hCount(h, k), done = c >= t, s = streak(h), sc = hSched(h);
+  const pop = done && justDoneHabit === h.id ? ' pop' : '';
   const sub = [
     t > 1 ? `${c}/${t}${h.unit ? ' ' + esc(h.unit) : ''}` : '',
     sc.type === 'weekly' ? `${weekCount(h, k)}/${sc.times} this week` : '',
@@ -103,7 +111,7 @@ function habitTodayRow(h, k) {
   const streakHtml = s ? `<span class="hc-streak">${icon('flame')}${s}${sc.type === 'weekly' ? '<small>wk</small>' : ''}</span>` : '';
   if (t > 1) {
     const p = Math.min(1, c / t), r = 13, circ = 2 * Math.PI * r;
-    return `<div class="habit-check counted ${done ? 'on' : ''}">
+    return `<div class="habit-check counted ${done ? 'on' : ''}${pop}">
       <button class="hc-main" data-action="toggle-habit" data-id="${h.id}" data-date="${k}" data-inc="1" aria-label="Add one">
         <span class="hc-box hc-ring">${done ? icon('check') : `<svg viewBox="0 0 30 30"><circle cx="15" cy="15" r="${r}" class="ring-bg" style="stroke-width:3"/><circle cx="15" cy="15" r="${r}" class="ring-fg" style="stroke:var(--c-habit);stroke-width:3" stroke-dasharray="${(circ * p).toFixed(1)} ${circ.toFixed(1)}" transform="rotate(-90 15 15)"/></svg><b>${c}</b>`}</span>
         <span class="hc-name"><span class="no-tr">${esc(h.name)}</span>${sub ? `<small>${sub}</small>` : ''}</span>
@@ -112,7 +120,7 @@ function habitTodayRow(h, k) {
       ${streakHtml}
     </div>`;
   }
-  return `<button class="habit-check ${done ? 'on' : ''}" data-action="toggle-habit" data-id="${h.id}" data-date="${k}" aria-pressed="${done}">
+  return `<button class="habit-check ${done ? 'on' : ''}${pop}" data-action="toggle-habit" data-id="${h.id}" data-date="${k}" aria-pressed="${done}">
     <span class="hc-box">${done ? icon('check') : ''}</span>
     <span class="hc-name"><span class="no-tr">${esc(h.name)}</span>${sub ? `<small>${sub}</small>` : ''}</span>
     ${streakHtml}
@@ -262,14 +270,17 @@ Object.assign(actions, {
   'edit-habit': d => habitForm(findHabit(d.id)),
   'toggle-habit': d => {
     const h = findHabit(d.id), k = d.date, t = hTarget(h), c = hCount(h, k), wasDone = c >= t;
+    const allBefore = allHabitsDone(k);
     let n;
     if (d.inc) n = Math.min(c + 1, t * 3);
     else if (d.dec) n = Math.max(0, c - 1);
     else n = wasDone ? 0 : t;
     if (n <= 0) delete h.checks[k]; else h.checks[k] = t === 1 ? true : n;
     if (n > 0 && h.created && k < h.created) h.created = k; // ticking an earlier day: the habit existed then
-    if (!wasDone && n >= t) navigator.vibrate?.(25);
+    if (!wasDone && n >= t) { navigator.vibrate?.(25); justDoneHabit = h.id; }
     commit();
+    justDoneHabit = null;
+    if (!allBefore && allHabitsDone(k)) celebrate(); // every habit for the day done 🎉
   },
   'rem-preset': d => reminderSheet(REMINDER_PRESETS[+d.id]),
   'rem-habit': d => habitReminderSheet(findHabit(d.id)),
