@@ -49,7 +49,7 @@ function normalize(s) {
     reviews: s.reviews && typeof s.reviews === 'object' ? s.reviews : {},
     coach: s.coach && Array.isArray(s.coach.messages) ? s.coach : { messages: [], snapshot: '', started: '' },
     nutrition: {
-      profile: null, targets: null, foods: [], meals: [], log: {}, weight: {},
+      profile: null, targets: null, foods: [], meals: [], log: {}, weight: {}, water: {}, waterGoal: null,
       ...(s.nutrition && typeof s.nutrition === 'object' ? s.nutrition : {}),
     },
   };

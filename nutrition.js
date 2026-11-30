@@ -49,13 +49,30 @@ const BASIC_FOODS = [
   ['French fries', 312, 3.4, 41, 15, '1 portion', 150],
 ].map((r, i) => ({ id: 'b' + i, name: r[0], per: { kcal: r[1], protein: r[2], carbs: r[3], fat: r[4] }, serving: r[5] ? { label: r[5], grams: r[6] } : null, source: 'basic' }));
 
-const MEALS = [['breakfast', 'Breakfast', '🌅'], ['lunch', 'Lunch', '🍲'], ['dinner', 'Dinner', '🌙'], ['snack', 'Snacks', '🍎']];
+const MEALS = [['breakfast', 'Breakfast', '🌅'], ['lunch', 'Lunch', '🍲'], ['dinner', 'Dinner', '🌙'], ['snack', 'Snacks', '🍎'], ['drinks', 'Drinks', '🥤']];
+
+// Drinks: values per 100 ml. "hydrates" = counts toward the water goal (alcohol doesn't).
+const DRINKS = [
+  ['water', 'Water', '💧', 0, 0, 0, 0, true],
+  ['sparkling', 'Sparkling', '🫧', 0, 0, 0, 0, true],
+  ['tea', 'Tea', '🍵', 0, 0, 0, 0, true],        // unsweetened: ~1 kcal, treated as 0
+  ['coffee', 'Coffee', '☕', 0, 0, 0, 0, true],   // black: ~2 kcal, treated as 0
+  ['latte', 'Coffee + milk', '☕', 20, 1.1, 1.6, 1.0, true],
+  ['juice', 'Juice', '🧃', 45, 0.5, 10.5, 0.1, true],
+  ['cola', 'Cola / soda', '🥤', 42, 0, 10.6, 0, true],
+  ['milk', 'Milk', '🥛', 46, 3.4, 4.8, 1.5, true],
+  ['beer', 'Beer', '🍺', 43, 0.5, 3.6, 0, false],
+  ['wine', 'Wine', '🍷', 83, 0.1, 2.6, 0, false],
+].map(([id, name, icon, kcal, protein, carbs, fat, hydrates]) => ({ id, name, icon, per: { kcal, protein, carbs, fat }, hydrates }));
+let drinkKind = 'water';
 const MACROS = [['protein', 'Protein'], ['carbs', 'Carbs'], ['fat', 'Fat']];
 const OFF_FIELDS = 'code,product_name,product_name_cs,product_name_en,brands,nutriments,serving_quantity,serving_size';
 
 function nut() {
   if (!state.nutrition) state.nutrition = { profile: null, targets: null, foods: [], meals: [], log: {}, weight: {} };
-  return state.nutrition;
+  const n = state.nutrition;
+  if (!n.water) n.water = {};
+  return n;
 }
 const r1 = v => Math.round(v * 10) / 10;
 const fmtKcal = v => Math.round(v).toLocaleString('en-US').replace(/,/g, ' ');
@@ -70,6 +87,56 @@ function dayTotals(k) {
 const mealName = id => MEALS.find(m => m[0] === id)?.[1] || 'Snacks';
 function defaultMeal() { const h = new Date().getHours(); return h < 10 ? 'breakfast' : h < 15 ? 'lunch' : h < 21 ? 'dinner' : 'snack'; }
 const latestWeight = () => { const w = nut().weight, ks = Object.keys(w).sort(); return ks.length ? w[ks.at(-1)] : null; };
+
+/* ---------- Water & drinks ---------- */
+function defaultWaterGoal() {
+  const w = latestWeight();
+  return w ? Math.min(4000, Math.max(1500, Math.round(w * 35 / 250) * 250)) : 2500;
+}
+const waterGoal = () => nut().waterGoal || defaultWaterGoal();
+const waterEntries = k => nut().water[k] || [];
+const waterTotal = k => waterEntries(k).filter(e => e.hydrates !== false).reduce((s, e) => s + e.ml, 0);
+const fmtL = ml => String(Math.round(ml / 10) / 100) + ' l'; // 1250 → "1.25 l", 2000 → "2 l"
+function addDrink(kindId, ml, date) {
+  const d = DRINKS.find(x => x.id === kindId) || DRINKS[0], n = nut();
+  const now = new Date();
+  const we = { id: uid(), kind: d.id, ml, t: date === dkey() ? `${pad(now.getHours())}:${pad(now.getMinutes())}` : '', hydrates: d.hydrates };
+  if (d.per.kcal > 0) { // drinks with calories also go into the food diary
+    const fe = { id: uid(), meal: 'drinks', name: `${d.name} ${ml} ml`, grams: ml, ...macrosFor(d.per, ml), waterId: we.id };
+    (n.log[date] ||= []).push(fe);
+    we.foodId = fe.id;
+  }
+  (n.water[date] ||= []).push(we);
+  return d;
+}
+function removeDrink(date, id) {
+  const n = nut(), we = waterEntries(date).find(e => e.id === id);
+  if (!we) return;
+  n.water[date] = waterEntries(date).filter(e => e.id !== id);
+  if (we.foodId) n.log[date] = (n.log[date] || []).filter(e => e.id !== we.foodId);
+}
+function waterCard(k) {
+  const total = waterTotal(k), goal = waterGoal(), entries = waterEntries(k);
+  const glasses = Math.min(16, Math.round(goal / 250)), full = Math.floor(total / 250);
+  const sel = DRINKS.find(d => d.id === drinkKind) || DRINKS[0];
+  return `<div class="card water-card">
+    <div class="card-head"><h2>💧 Drinks & water</h2>
+      <div class="row"><span class="num"><b>${fmtL(total)}</b> <span class="muted">/ ${fmtL(goal)}</span></span>
+        <button class="icon-btn" title="Change daily water goal" data-action="water-goal">✎</button></div></div>
+    <div class="bar water-bar"><i style="width:${Math.min(100, total / goal * 100)}%"></i></div>
+    <div class="glasses" aria-hidden="true">${Array.from({ length: glasses }, (_, i) => `<span class="${i < full ? 'on' : ''}">💧</span>`).join('')}</div>
+    <div class="drink-chips">${DRINKS.map(d => `<button class="chip-btn ${d.id === drinkKind ? 'on' : ''}" data-action="drink-kind" data-id="${d.id}">${d.icon} ${d.name}</button>`).join('')}</div>
+    <div class="row">
+      ${[[250, 'glass'], [330, 'can'], [500, 'bottle']].map(([ml, l]) => `<button class="btn ${ml === 250 ? 'primary' : ''}" data-action="drink-add" data-id="${ml}">+ ${ml} ml <span class="small" style="opacity:.75">${l}</span></button>`).join('')}
+      <button class="btn ghost" data-action="drink-custom">Other…</button>
+    </div>
+    ${sel.per.kcal > 0 ? `<p class="small muted" style="margin:0">${sel.icon} ${esc(sel.name)}: ${sel.per.kcal} kcal per 100 ml${sel.hydrates ? '' : '. Alcohol doesn’t count toward your water goal'}. Calories are added to your food diary under Drinks.</p>` : ''}
+    ${entries.length ? `<div class="drink-log">${[...entries].reverse().map(e => {
+      const d = DRINKS.find(x => x.id === e.kind) || DRINKS[0];
+      return `<span class="drink-pill ${e.hydrates === false ? 'muted' : ''}">${d.icon} ${e.ml} ml${e.t ? ` <span class="muted">${e.t}</span>` : ''}<button class="icon-btn" title="Remove" data-action="drink-del" data-id="${e.id}">✕</button></span>`;
+    }).join('')}</div>` : ''}
+  </div>`;
+}
 
 /* ---------- Targets ---------- */
 const ACTIVITY = [
@@ -594,10 +661,13 @@ views.food = () => {
     </div>
   </div>
 
+  <div style="margin-top:16px">${waterCard(k)}</div>
+
   <div class="grid cols-2" style="margin-top:16px;align-items:start">
     <div class="stack">
       ${MEALS.map(([id, label, icon]) => {
         const es = entries.filter(e => e.meal === id);
+        if (id === 'drinks' && !es.length) return '';
         const mt = es.reduce((s, e) => s + e.kcal, 0);
         return `<div class="card">
           <div class="card-head"><h2>${icon} ${label}</h2>
@@ -659,7 +729,44 @@ Object.assign(actions, {
   'food-scan': () => { openAddFood(foodDate, foodDate === dkey() ? defaultMeal() : 'snack'); startScan(); },
   'food-targets': (d, el, e) => { e.preventDefault(); targetsForm(); },
   'food-targets-manual': () => targetsManual(),
-  'food-del': d => { const l = nut().log[foodDate]; nut().log[foodDate] = l.filter(x => x.id !== d.id); commit(); },
+  'food-del': d => {
+    const n = nut();
+    n.log[foodDate] = n.log[foodDate].filter(x => x.id !== d.id);
+    n.water[foodDate] = waterEntries(foodDate).filter(w => w.foodId !== d.id); // linked drink
+    commit();
+  },
+  'drink-kind': d => { drinkKind = d.id; render(); },
+  'drink-add': d => {
+    const drink = addDrink(drinkKind, +d.id, foodDate);
+    commit(); toast(`${drink.icon} +${d.id} ml ${drink.name.toLowerCase()} · ${fmtL(waterTotal(foodDate))} today`);
+  },
+  'drink-custom': () => {
+    const drink = DRINKS.find(x => x.id === drinkKind) || DRINKS[0];
+    openForm({
+      title: `Add ${drink.icon} ${drink.name}`,
+      fields: [{ name: 'ml', label: 'Amount (ml)', type: 'number', value: 200 }],
+      onSubmit: v => {
+        const ml = num(v.ml);
+        if (!ml || ml <= 0 || ml > 5000) return 'Enter an amount in ml';
+        addDrink(drink.id, Math.round(ml), foodDate); commit();
+      },
+    });
+  },
+  'drink-del': d => { removeDrink(foodDate, d.id); commit(); },
+  'water-goal': () => {
+    openForm({
+      title: 'Daily water goal',
+      fields: [{ name: 'ml', label: 'Goal (ml)', type: 'number', value: waterGoal() }],
+      onSubmit: v => {
+        const ml = num(v.ml);
+        if (!ml || ml < 500 || ml > 8000) return 'Enter a goal between 500 and 8000 ml';
+        nut().waterGoal = Math.round(ml); commit();
+      },
+    });
+    $('#modal form').insertAdjacentHTML('beforeend', `<p class="small muted" style="margin:0">A common guide is about 35 ml per kg of body weight${latestWeight() ? ` (≈ ${fmtL(defaultWaterGoal())} for you)` : ''}, more when it’s hot or you exercise.</p>`);
+    $('#modal form').appendChild($('#modal .form-actions'));
+  },
+  'dash-water': () => { addDrink('water', 250, dkey()); commit(); toast(`💧 +250 ml · ${fmtL(waterTotal(dkey()))} today`); },
   'food-edit': d => {
     const e = dayEntries(foodDate).find(x => x.id === d.id);
     openForm({
@@ -671,6 +778,10 @@ Object.assign(actions, {
         if (!g || g <= 0) return 'Enter an amount';
         const k = g / e.grams;
         Object.assign(e, { grams: g, meal: v.meal, kcal: Math.round(e.kcal * k), protein: r1(e.protein * k), carbs: r1(e.carbs * k), fat: r1(e.fat * k) });
+        if (e.waterId) {
+          const we = waterEntries(foodDate).find(w => w.id === e.waterId);
+          if (we) { we.ml = Math.round(g); e.name = e.name.replace(/\d+ ml$/, `${Math.round(g)} ml`); }
+        }
         commit();
       },
     });
@@ -695,11 +806,14 @@ Object.assign(actions, {
 
 /* ---------- Dashboard card ---------- */
 function foodDashCard() {
-  const n = nut(), t = n.targets, tot = dayTotals(dkey());
-  if (!t && !Object.keys(n.log).length) return `<div class="card"><div class="card-head"><h2>Food today</h2><a href="#food" class="small">Open</a></div>
-    <div class="empty" style="padding:12px">Track calories and macros.<br><a class="btn sm" href="#food" style="margin-top:8px;display:inline-block;text-decoration:none">Set up food tracking</a></div></div>`;
-  return `<div class="card"><div class="card-head"><h2>Food today</h2><a href="#food" class="small">Log food</a></div>
-    <div class="macros">${progressRow('Calories', tot.kcal, t?.kcal, 'kcal')}${MACROS.map(([id, l]) => progressRow(l, tot[id], t?.[id], 'g')).join('')}</div></div>`;
+  const n = nut(), t = n.targets, k = dkey(), tot = dayTotals(k);
+  const water = `<div class="row" style="flex-wrap:nowrap;margin-top:12px">
+      <div style="flex:1;min-width:0">${progressRow('💧 Water', waterTotal(k), waterGoal(), 'ml')}</div>
+      <button class="btn sm" data-action="dash-water" title="Add a glass of water">+250 ml</button></div>`;
+  if (!t && !Object.keys(n.log).length) return `<div class="card"><div class="card-head"><h2>Food & drinks today</h2><a href="#food" class="small">Open</a></div>
+    <div class="empty" style="padding:8px 12px">Track calories and macros.<br><a class="btn sm" href="#food" style="margin-top:8px;display:inline-block;text-decoration:none">Set up food tracking</a></div>${water}</div>`;
+  return `<div class="card"><div class="card-head"><h2>Food & drinks today</h2><a href="#food" class="small">Log food</a></div>
+    <div class="macros">${progressRow('Calories', tot.kcal, t?.kcal, 'kcal')}${MACROS.map(([id, l]) => progressRow(l, tot[id], t?.[id], 'g')).join('')}</div>${water}</div>`;
 }
 
 /* ---------- Insights & coach hooks ---------- */
@@ -718,6 +832,28 @@ function nutritionFindings(days, add) {
       if (Math.abs(dm) >= 0.3) add(dm > 0 ? 'good' : 'info', '💪', `Your mood averages ${round(avg(moodHit))} on days you hit your protein target vs ${round(avg(moodMiss))} on days you don’t.`, 3);
     }
   }
+  // Water
+  const wDays = days.filter(d => waterTotal(d) > 0);
+  if (wDays.length >= 5) {
+    const goal = waterGoal(), a = avg(wDays.map(waterTotal));
+    const hitW = wDays.filter(d => waterTotal(d) >= goal);
+    if (a < goal * 0.8) add('warn', '💧', `You drink about <b>${fmtL(a)}</b> a day on days you log drinks, below your ${fmtL(goal)} goal. You hit it on ${hitW.length} of ${wDays.length} days.`, 3);
+    else if (hitW.length / wDays.length >= 0.6) add('good', '💧', `You reach your water goal on ${hitW.length} of ${wDays.length} logged days. Nice!`, 1);
+    const mHit = hitW.map(d => state.journal[d]?.mood).filter(Boolean), mMiss = wDays.filter(d => !hitW.includes(d)).map(d => state.journal[d]?.mood).filter(Boolean);
+    if (mHit.length >= 3 && mMiss.length >= 3) {
+      const dm = avg(mHit) - avg(mMiss);
+      if (Math.abs(dm) >= 0.3) add(dm > 0 ? 'good' : 'info', '💧', `Your mood averages ${round(avg(mHit))} on days you drink enough water vs ${round(avg(mMiss))} on days you don’t.`, 3);
+    }
+  }
+  const alcoholDays = days.filter(d => waterEntries(d).some(e => e.kind === 'beer' || e.kind === 'wine'));
+  if (alcoholDays.length >= 3) {
+    const next = alcoholDays.map(d => dkey(addDays(parseKey(d), 1))).filter(d => d <= dkey());
+    const mNext = next.map(d => state.journal[d]?.mood).filter(Boolean);
+    const mOther = days.filter(d => !next.includes(d)).map(d => state.journal[d]?.mood).filter(Boolean);
+    if (mNext.length >= 3 && mOther.length >= 3 && avg(mOther) - avg(mNext) >= 0.3)
+      add('info', '🍺', `On days after drinking alcohol your mood averages ${round(avg(mNext))} vs ${round(avg(mOther))} on other days.`, 3);
+  }
+
   const ws = Object.keys(n.weight).filter(d => d >= days[0]).sort();
   if (ws.length >= 2 && daysBetween(ws[0], ws.at(-1)) >= 7) {
     const d = n.weight[ws.at(-1)] - n.weight[ws[0]];
@@ -737,5 +873,12 @@ function nutritionSnapshot() {
   } else L.push('No food logged in the last 14 days.');
   const ws = Object.keys(n.weight).sort().slice(-10);
   if (ws.length) L.push('Weight (kg): ' + ws.map(d => `${d}: ${n.weight[d]}`).join('; '));
+  const wd = lastNDays(14).filter(d => waterEntries(d).length);
+  L.push(`Water goal: ${waterGoal()} ml/day.` + (wd.length
+    ? ' Drinks logged (date: hydrating ml; other drinks): ' + wd.map(d => {
+        const other = waterEntries(d).filter(e => e.kind !== 'water').map(e => `${e.kind} ${e.ml}`).join(', ');
+        return `${d.slice(5)}: ${waterTotal(d)}${other ? ` (${other})` : ''}`;
+      }).join('; ')
+    : ' No drinks logged in the last 14 days.'));
   return L;
 }

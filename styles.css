@@ -338,6 +338,19 @@ dialog:has(.food-dialog) { width: min(620px, calc(100vw - 24px)); }
 .ai-item .fr-meta { grid-column: 2 / -1; }
 .grams-in { padding: 4px 6px; }
 .scan-tab { border-color: var(--accent); color: var(--accent); }
+.water-card { display: flex; flex-direction: column; gap: 12px; }
+.water-card .card-head { margin: 0; }
+.water-bar > i { background: #38bdf8; }
+.glasses { display: flex; flex-wrap: wrap; gap: 4px; font-size: 1.1rem; line-height: 1; }
+.glasses span { filter: grayscale(1); opacity: .25; }
+.glasses span.on { filter: none; opacity: 1; }
+@media (max-width: 760px) { .glasses { font-size: .95rem; gap: 3px; } }
+.drink-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
+.chip-btn { flex-shrink: 0; border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 99px; padding: 6px 12px; font: inherit; font-size: .85rem; cursor: pointer; white-space: nowrap; }
+.chip-btn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.drink-log { display: flex; flex-wrap: wrap; gap: 6px; }
+.drink-pill { display: inline-flex; align-items: center; gap: 4px; background: var(--panel-2); border-radius: 99px; padding: 2px 4px 2px 10px; font-size: .85rem; }
+.drink-pill .icon-btn { padding: 2px 6px; font-size: .75rem; }
 .scanner { position: relative; border-radius: 14px; overflow: hidden; background: #000; aspect-ratio: 3 / 4; max-height: 58vh; width: 100%; }
 .scanner video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .scan-frame { position: absolute; left: 10%; right: 10%; top: 35%; height: 30%; border: 2px solid rgba(255, 255, 255, .9); border-radius: 12px;
