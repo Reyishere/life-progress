@@ -557,7 +557,7 @@ views.coach.after = () => {
     if (hardKeyboard && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
   });
   scrollChat();
-  if (!coachPending) input.focus({ preventScroll: true });
+  if (!coachPending) autoFocus(input); // on phones the keyboard opens only when you tap the box
 };
 
 /* ---------- Weekly review feedback ---------- */

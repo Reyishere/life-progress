@@ -417,14 +417,14 @@ async function lookupScanned(code) {
   if (!c) return;
   c.scan = false;
   const mine = nut().foods.find(f => f.barcode === code);
-  if (mine) { c.sel = { food: mine, grams: mine.serving?.grams || 100 }; renderAdd(); $('#fa-grams')?.select(); return; }
+  if (mine) { c.sel = { food: mine, grams: mine.serving?.grams || 100 }; renderAdd(); autoFocus($('#fa-grams'), true); return; }
   c.tab = 'search'; c.sq = code; c.busy = true; c.results = null; c.status = '';
   renderAdd();
   try {
     const res = await offBarcode(code);
     if (addCtx !== c) return;
     c.busy = false;
-    if (res.length) { c.sel = { food: res[0], grams: res[0].serving?.grams || 100 }; renderAdd(); $('#fa-grams')?.select(); return; }
+    if (res.length) { c.sel = { food: res[0], grams: res[0].serving?.grams || 100 }; renderAdd(); autoFocus($('#fa-grams'), true); return; }
     c.tab = 'manual'; c.manualBarcode = code;
     c.manualNote = `Barcode ${code} isn’t in the database yet. Enter the values from the label once and it will be found instantly next time.`;
   } catch (e) {
@@ -448,7 +448,7 @@ function openAddFood(date, meal) {
   renderAdd();
   const d = $('#modal');
   if (!d.open) d.showModal();
-  $('#fa-q')?.focus();
+  autoFocus($('#fa-q'));
 }
 function foodRow(f, attrs) {
   const sv = f.serving ? ` · ${esc(f.serving.label)}` : '';
@@ -572,14 +572,14 @@ async function addDialogClick(e) {
   if (a === 'scan') { startScan(); return; }
   if (a === 'scan-stop') { c.scan = false; c.scanId = null; stopCamera(c); renderAdd(); return; }
   if (a === 'torch') { toggleTorch(); return; }
-  if (a === 'tab') { c.tab = el.dataset.id; c.manualNote = ''; renderAdd(); ($('#fa-q') || $('#fa-sq') || $('#fa-ai') || $('#fa-manual input'))?.focus(); return; }
+  if (a === 'tab') { c.tab = el.dataset.id; c.manualNote = ''; renderAdd(); autoFocus($('#fa-q') || $('#fa-sq') || $('#fa-ai') || $('#fa-manual input')); return; }
   if (a === 'back') { c.sel = null; renderAdd(); return; }
   if (a === 'pick') {
     const src = el.dataset.src, id = el.dataset.id;
     const food = src === 'mine' ? n.foods.find(f => f.id === id) : src === 'basic' ? BASIC_FOODS.find(f => f.id === id) : c.results[+id];
     if (!food) return;
     c.sel = { food, grams: food.serving?.grams || 100 };
-    renderAdd(); $('#fa-grams')?.select();
+    renderAdd(); autoFocus($('#fa-grams'), true);
     return;
   }
   if (a === 'srv') { c.sel.grams = round(c.sel.food.serving.grams * +el.dataset.x, 1); renderAdd(); return; }
@@ -627,7 +627,7 @@ async function runSearch() {
     c.status = 'Could not reach Open Food Facts. Check your internet connection. (' + e.message + ')';
   }
   c.busy = false; renderAdd();
-  $('#fa-sq')?.focus();
+  autoFocus($('#fa-sq')); // on phones keep the keyboard closed so the results are visible
 }
 async function runEstimate() {
   const c = addCtx, text = ($('#fa-ai')?.value || '').trim();

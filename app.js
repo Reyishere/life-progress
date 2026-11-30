@@ -90,6 +90,25 @@ function goalPct(g) {
 }
 // Habit logic (schedules, streaks, rates) lives in habits.js.
 
+// Only jump into text fields automatically on a computer; on a phone that would pop up the keyboard.
+const hasMouse = () => matchMedia('(pointer: fine)').matches;
+// Pop-up windows (<dialog>) normally focus their first text field when opened, which pops up the
+// phone keyboard. On touch phones, focus the window itself instead; you tap a field to type.
+const nativeShowModal = HTMLDialogElement.prototype.showModal;
+HTMLDialogElement.prototype.showModal = function () {
+  const touch = !hasMouse();
+  if (touch) { this.autofocus = true; this.tabIndex = -1; }
+  const r = nativeShowModal.call(this);
+  // Some Chrome versions still focus the first field; take focus back before the keyboard appears.
+  if (touch && this.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) this.focus({ preventScroll: true });
+  return r;
+};
+function autoFocus(el, selectText = false) {
+  if (!el || !hasMouse()) return;
+  el.focus({ preventScroll: true });
+  if (selectText && el.select && el.type !== 'date') el.select();
+}
+
 /* ---------- Drafts & backups ---------- */
 const DRAFTS = 'lifeprogress.drafts';
 function getDraft(key) { try { return (JSON.parse(localStorage.getItem(DRAFTS)) || {})[key] ?? null; } catch { return null; } }
@@ -203,7 +222,7 @@ function openForm({ title, fields, submit = 'Save', onSubmit, onDelete = null, d
   dlg.showModal();
   // On phones, don't pop the keyboard up immediately for edit sheets.
   const first = $('input:not([type=hidden]),select,textarea', dlg);
-  if (first && matchMedia('(min-width: 761px)').matches) { first.focus(); if (first.select && first.type !== 'date') first.select(); }
+  autoFocus(first, true);
 }
 
 /* ---------- Charts (inline SVG) ---------- */
