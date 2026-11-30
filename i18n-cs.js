@@ -60,7 +60,7 @@ registerCs({
   'Keep my weight': 'Udržet váhu', 'Gain weight / build muscle (slowly)': 'Přibrat / nabrat svaly (pomalu)',
   'Edit daily targets': 'Upravit denní cíle', 'Calories (kcal)': 'Kalorie (kcal)', 'Protein (g)': 'Bílkoviny (g)', 'Carbs (g)': 'Sacharidy (g)', 'Fat (g)': 'Tuky (g)',
   'Meal': 'Jídlo', 'Save as a meal': 'Uložit jako jídlo', 'e.g. My usual breakfast': 'např. Moje obvyklá snídaně',
-  'My foods': 'Moje potraviny', 'Manual': 'Ručně', 'Photo (AI)': 'Fotka (AI)', 'Describe (AI)': 'Popsat (AI)', 'Filter my foods…': 'Hledat v mých potravinách…',
+  'My foods': 'Moje potraviny', 'Manual': 'Ručně', 'Photo (AI)': 'Fotka (AI)', 'Photo AI': 'Foto AI', 'Describe (AI)': 'Popsat (AI)', 'Filter my foods…': 'Hledat v mých potravinách…',
   'Saved meals': 'Uložená jídla', 'Basic foods': 'Základní potraviny', 'basic': 'základní', 'Delete saved meal': 'Smazat uložené jídlo', 'Remove from My foods': 'Odebrat z Mých potravin',
   'Product name or barcode number…': 'Název produktu nebo číslo čárového kódu…', 'Searching Open Food Facts…': 'Hledám v Open Food Facts…', 'Data from': 'Data z',
   'a free community database. Check values against the label.': 'volné komunitní databáze. Hodnoty si ověř na obalu.',

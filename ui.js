@@ -77,13 +77,14 @@ views.today = () => {
 
   const quick = [
     canScan() ? ['today-scan', 'scan', 'Scan'] : null,
+    ['today-foodphoto', 'camera', 'Photo AI'],
     ['today-food', 'utensils', 'Food'],
     ['today-water', 'droplet', '+250 ml'],
     ['today-sleep', 'moon', 'Sleep'],
     ['today-steps', 'steps', 'Steps'],
     ['today-cardio', 'activity', 'Cardio'],
     ['today-weight', 'scale', 'Weight'],
-    ['today-photo', 'camera', 'Photo'],
+    ['today-photo', 'person', 'Physique'],
     ['today-journal', 'book', 'Journal'],
   ].filter(Boolean).map(([a, ic, l]) => `<button class="quick" data-action="${a}"><span class="quick-ic">${icon(ic)}</span><span>${l}</span></button>`).join('');
 
@@ -241,6 +242,7 @@ function weightForm(date) {
 Object.assign(actions, {
   'set-lang': d => { if (d.id !== LANG) setLang(d.id); },
   'today-day': d => { todayDate = d.date > dkey() ? dkey() : d.date; render(); },
+  'today-foodphoto': () => { foodDate = todayDate; startPhotoAdd(todayDate); },
   'today-scan': () => { foodDate = todayDate; openAddFood(todayDate, todayDate === dkey() ? defaultMeal() : 'snack'); startScan(); },
   'today-food': () => { foodDate = todayDate; openAddFood(todayDate, todayDate === dkey() ? defaultMeal() : 'snack'); },
   'today-water': () => { addDrink('water', 250, todayDate); commit(); navigator.vibrate?.(15); toast(`💧 +250 ml · ${fmtL(waterTotal(todayDate))}`); },

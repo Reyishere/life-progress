@@ -347,6 +347,9 @@ dialog:has(.food-dialog) { width: min(620px, calc(100vw - 24px)); }
 .ai-item .fr-meta { grid-column: 2 / -1; }
 .grams-in { padding: 4px 6px; }
 .scan-tab { border-color: var(--accent); color: var(--accent); }
+.capture-row { display: flex; gap: 10px; margin: -4px 0 16px; }
+.capture-row .btn { flex: 1; min-height: 48px; font-size: 1rem; }
+@media (min-width: 761px) { .capture-row .btn { flex: 0 0 auto; padding: 8px 22px; } }
 .ph-pick { display: grid; place-items: center; min-height: 150px; max-height: 40vh; border: 2px dashed var(--border); border-radius: 14px; overflow: hidden; cursor: pointer; text-align: center; color: var(--muted); background: var(--panel-2); }
 .ph-pick img { width: 100%; height: 100%; max-height: 40vh; object-fit: contain; display: block; }
 .ph-pick .i { width: 32px; height: 32px; color: var(--accent); }

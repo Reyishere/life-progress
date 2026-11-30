@@ -443,6 +443,13 @@ async function toggleTorch() {
 
 /* ---------- Add-food dialog ---------- */
 let addCtx = null;
+// One tap from Today/Food: open the dialog on the Photo (AI) tab and go straight to camera/gallery.
+function startPhotoAdd(date) {
+  openAddFood(date, date === dkey() ? defaultMeal() : 'snack');
+  addCtx.tab = 'photo'; addCtx.photoMode = 'meal';
+  renderAdd();
+  if (getKey()) $('#fa-photo')?.click(); // still inside the tap, so Android allows opening the picker
+}
 function openAddFood(date, meal) {
   addCtx = { date, meal, tab: 'mine', q: '', sq: '', results: null, status: '', busy: false, sel: null, aiText: '', ai: null, aiErr: '', scan: false, stream: null, manualBarcode: '', manualNote: '', photoMode: 'meal', photoBlob: null, photoUrl: '', pnote: '' };
   renderAdd();
@@ -544,11 +551,11 @@ const calcHtml = m => `<b>${fmtKcal(m.kcal)} kcal</b><span>Protein ${m.protein} 
 
 function renderAdd() {
   const c = addCtx;
-  const tabs = [['mine', 'My foods'], ['search', 'Search'], ['photo', '📷 Photo (AI)'], ['ai', '✦ Describe (AI)'], ['manual', 'Manual']];
+  const tabs = [['photo', `${icon('camera')} Photo (AI)`], ['mine', 'My foods'], ['search', 'Search'], ['ai', '✦ Describe (AI)'], ['manual', 'Manual']];
   $('#modal').innerHTML = `<div class="form food-dialog">
     <div class="row" style="flex-wrap:nowrap"><h2>Add to ${esc(mealName(c.meal))}</h2><span class="muted small">${c.date === dkey() ? 'today' : fmtDate(c.date)}</span><span class="spacer"></span>
       <button type="button" class="icon-btn" data-fa="close" aria-label="Close">✕</button></div>
-    ${c.scan ? scannerHtml() : c.sel ? amountStep() : `<div class="tabs" style="margin:0">${canScan() ? '<button type="button" class="tab scan-tab" data-fa="scan">📷 Scan</button>' : ''}${tabs.map(([id, l]) => `<button type="button" class="tab ${c.tab === id ? 'active' : ''}" data-fa="tab" data-id="${id}">${l}</button>`).join('')}</div>${tabBody()}`}
+    ${c.scan ? scannerHtml() : c.sel ? amountStep() : `<div class="tabs" style="margin:0">${canScan() ? `<button type="button" class="tab scan-tab" data-fa="scan">${icon('scan')} Scan</button>` : ''}${tabs.map(([id, l]) => `<button type="button" class="tab ${c.tab === id ? 'active' : ''}" data-fa="tab" data-id="${id}">${l}</button>`).join('')}</div>${tabBody()}`}
   </div>`;
   if ((c.tab === 'ai' || c.tab === 'photo') && c.ai && c.aiSource === c.tab) updateAiTotal();
 }
@@ -768,8 +775,11 @@ views.food = () => {
       <b style="min-width:150px;text-align:center">${k === today ? 'Today' : fmtDate(k, { weekday: 'short', month: 'short', day: 'numeric' })}</b>
       <button class="btn sm" data-action="food-day" data-date="${dkey(addDays(parseKey(k), 1))}" ${k >= today ? 'disabled' : ''}>›</button>
       ${k !== today ? `<button class="btn sm ghost" data-action="food-day" data-date="${today}">Today</button>` : ''}
-      ${canScan() ? '<button class="btn sm primary" data-action="food-scan">📷 Scan</button>' : ''}
     </div>
+  </div>
+  <div class="capture-row">
+    ${canScan() ? `<button class="btn primary" data-action="food-scan">${icon('scan')} Scan</button>` : ''}
+    <button class="btn primary" data-action="food-photo">${icon('camera')} Photo AI</button>
   </div>
 
   <div class="card food-summary">
@@ -853,6 +863,7 @@ Object.assign(actions, {
   'food-day': d => { foodDate = d.date > dkey() ? dkey() : d.date; render(); },
   'food-add': d => openAddFood(foodDate, d.id),
   'food-scan': () => { openAddFood(foodDate, foodDate === dkey() ? defaultMeal() : 'snack'); startScan(); },
+  'food-photo': () => startPhotoAdd(foodDate),
   'food-targets': (d, el, e) => { e.preventDefault(); targetsForm(); },
   'food-targets-manual': () => targetsManual(),
   'food-del': d => {
