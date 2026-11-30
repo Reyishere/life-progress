@@ -42,6 +42,7 @@ const BASIC_FOODS = [
   ['Whey protein', 400, 80, 8, 6, '1 scoop', 30],
   ['Beer 12° (pivo)', 43, 0.5, 3.6, 0, '0.5 l', 500],
   ['Coca-Cola', 42, 0, 10.6, 0, '0.33 l', 330],
+  ['Pepsi Max / Coke Zero', 0.3, 0, 0, 0, '0.5 l', 500],
   ['Sugar', 400, 0, 100, 0, '1 tsp', 5],
   ['Honey', 304, 0.3, 82, 0, '1 tsp', 7],
   ['Dark chocolate 70%', 598, 7.8, 46, 43, '1 row', 20],
@@ -60,6 +61,7 @@ const DRINKS = [
   ['latte', 'Coffee + milk', '☕', 20, 1.1, 1.6, 1.0, true],
   ['juice', 'Juice', '🧃', 45, 0.5, 10.5, 0.1, true],
   ['cola', 'Cola / soda', '🥤', 42, 0, 10.6, 0, true],
+  ['zero', 'Pepsi Max / Coke Zero', '🥤', 0, 0, 0, 0, true], // ~0.3 kcal per 100 ml, treated as 0
   ['milk', 'Milk', '🥛', 46, 3.4, 4.8, 1.5, true],
   ['beer', 'Beer', '🍺', 43, 0.5, 3.6, 0, false],
   ['wine', 'Wine', '🍷', 83, 0.1, 2.6, 0, false],
@@ -133,7 +135,7 @@ function waterCard(k) {
     ${sel.per.kcal > 0 ? `<p class="small muted" style="margin:0">${sel.icon} ${esc(sel.name)}: ${sel.per.kcal} kcal per 100 ml${sel.hydrates ? '' : '. Alcohol doesn’t count toward your water goal'}. Calories are added to your food diary under Drinks.</p>` : ''}
     ${entries.length ? `<div class="drink-log">${[...entries].reverse().map(e => {
       const d = DRINKS.find(x => x.id === e.kind) || DRINKS[0];
-      return `<span class="drink-pill ${e.hydrates === false ? 'muted' : ''}">${d.icon} ${e.ml} ml${e.t ? ` <span class="muted">${e.t}</span>` : ''}<button class="icon-btn" title="Remove" data-action="drink-del" data-id="${e.id}">✕</button></span>`;
+      return `<span class="drink-pill ${e.hydrates === false ? 'muted' : ''}">${d.icon} ${d.id === 'water' ? '' : esc(d.name) + ' '}${e.ml} ml${e.t ? ` <span class="muted">${e.t}</span>` : ''}<button class="icon-btn" title="Remove" data-action="drink-del" data-id="${e.id}">✕</button></span>`;
     }).join('')}</div>` : ''}
   </div>`;
 }
