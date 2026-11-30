@@ -166,6 +166,10 @@ async function callClaude({ system, messages, onText, effort = 'medium', format 
   const sdk = await loadSdk();
   const client = new sdk.default({ apiKey: key, dangerouslyAllowBrowser: true });
   const model = currentModel();
+  if (LANG === 'cs') { // answer in the app's language
+    const extra = 'Write all user-facing text (answers, notes, names of foods) in natural, friendly Czech (čeština).';
+    system = Array.isArray(system) ? [...system, { type: 'text', text: extra }] : `${system}\n\n${extra}`;
+  }
   const params = {
     model: model.id,
     max_tokens: 16000,
@@ -588,7 +592,7 @@ function reviewAiCard(wk) {
 /* ---------- Actions ---------- */
 Object.assign(actions, {
   'coach-settings': () => coachSettings(),
-  'coach-starter': d => sendToCoach(STARTERS[+d.id][2]),
+  'coach-starter': d => sendToCoach(tr(STARTERS[+d.id][2])),
   'coach-stop': () => { if (activeStream) activeStream.abort(); },
   'coach-new': async () => {
     if (coachPending) return;

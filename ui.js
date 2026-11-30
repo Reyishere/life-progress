@@ -98,6 +98,7 @@ views.today = () => {
     <div><div class="small muted">${isToday ? new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) : 'Looking back'}</div>
       <h1>${greet}</h1></div>
     <div class="day-nav">
+      ${langSwitch()}
       <button class="icon-btn" data-action="today-day" data-date="${prev}" aria-label="Previous day">${icon('left')}</button>
       ${isToday ? '' : `<button class="btn sm" data-action="today-day" data-date="${today}">Today</button>`}
       <button class="icon-btn" data-action="today-day" data-date="${next}" aria-label="Next day" ${isToday ? 'disabled' : ''}>${icon('right')}</button>
@@ -220,6 +221,7 @@ function weightForm(date) {
   if (inp) { inp.setAttribute('inputmode', 'decimal'); inp.setAttribute('step', '0.1'); }
 }
 Object.assign(actions, {
+  'set-lang': d => { if (d.id !== LANG) setLang(d.id); },
   'today-day': d => { todayDate = d.date > dkey() ? dkey() : d.date; render(); },
   'today-scan': () => { foodDate = todayDate; openAddFood(todayDate, todayDate === dkey() ? defaultMeal() : 'snack'); startScan(); },
   'today-food': () => { foodDate = todayDate; openAddFood(todayDate, todayDate === dkey() ? defaultMeal() : 'snack'); },

@@ -440,6 +440,10 @@ details.fold .chev { width: 18px; height: 18px; color: var(--muted); transition:
 details.fold[open] .chev { transform: rotate(90deg); }
 details.fold .fold-body { margin-top: 12px; }
 
+.lang-switch { display: inline-flex; border: 1px solid var(--border); border-radius: 99px; padding: 2px; margin-right: 4px; background: var(--panel); }
+.lang-switch button { border: 0; background: none; color: var(--muted); font: inherit; font-size: .72rem; font-weight: 700; letter-spacing: .04em; padding: 5px 9px; border-radius: 99px; cursor: pointer; min-height: 30px; }
+.lang-switch button.on { background: var(--accent); color: #fff; }
+
 /* Today */
 main:has(> .today-head) { max-width: 760px; }
 .today-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 16px; }

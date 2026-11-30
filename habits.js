@@ -106,7 +106,7 @@ function habitTodayRow(h, k) {
     return `<div class="habit-check counted ${done ? 'on' : ''}">
       <button class="hc-main" data-action="toggle-habit" data-id="${h.id}" data-date="${k}" data-inc="1" aria-label="Add one">
         <span class="hc-box hc-ring">${done ? icon('check') : `<svg viewBox="0 0 30 30"><circle cx="15" cy="15" r="${r}" class="ring-bg" style="stroke-width:3"/><circle cx="15" cy="15" r="${r}" class="ring-fg" style="stroke:var(--c-habit);stroke-width:3" stroke-dasharray="${(circ * p).toFixed(1)} ${circ.toFixed(1)}" transform="rotate(-90 15 15)"/></svg><b>${c}</b>`}</span>
-        <span class="hc-name">${esc(h.name)}${sub ? `<small>${sub}</small>` : ''}</span>
+        <span class="hc-name"><span class="no-tr">${esc(h.name)}</span>${sub ? `<small>${sub}</small>` : ''}</span>
       </button>
       ${c > 0 ? `<button class="icon-btn hc-minus" data-action="toggle-habit" data-id="${h.id}" data-date="${k}" data-dec="1" aria-label="Remove one">−</button>` : ''}
       ${streakHtml}
@@ -114,7 +114,7 @@ function habitTodayRow(h, k) {
   }
   return `<button class="habit-check ${done ? 'on' : ''}" data-action="toggle-habit" data-id="${h.id}" data-date="${k}" aria-pressed="${done}">
     <span class="hc-box">${done ? icon('check') : ''}</span>
-    <span class="hc-name">${esc(h.name)}${sub ? `<small>${sub}</small>` : ''}</span>
+    <span class="hc-name"><span class="no-tr">${esc(h.name)}</span>${sub ? `<small>${sub}</small>` : ''}</span>
     ${streakHtml}
   </button>`;
 }

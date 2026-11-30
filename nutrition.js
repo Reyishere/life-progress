@@ -104,7 +104,7 @@ function addDrink(kindId, ml, date) {
   const now = new Date();
   const we = { id: uid(), kind: d.id, ml, t: date === dkey() ? `${pad(now.getHours())}:${pad(now.getMinutes())}` : '', hydrates: d.hydrates };
   if (d.per.kcal > 0) { // drinks with calories also go into the food diary
-    const fe = { id: uid(), meal: 'drinks', name: `${d.name} ${ml} ml`, grams: ml, ...macrosFor(d.per, ml), waterId: we.id };
+    const fe = { id: uid(), meal: 'drinks', name: `${tr(d.name)} ${ml} ml`, grams: ml, ...macrosFor(d.per, ml), waterId: we.id };
     (n.log[date] ||= []).push(fe);
     we.foodId = fe.id;
   }
@@ -509,7 +509,7 @@ function amountStep() {
   const s = addCtx.sel, f = s.food;
   const m = macrosFor(f.per, s.grams);
   const sv = f.serving;
-  return `<button type="button" class="btn sm ghost" data-fa="back" style="align-self:flex-start">‹ Back</button>
+  return `<button type="button" class="btn sm ghost" data-fa="back" style="align-self:flex-start">‹ Back to list</button>
     <div><b>${esc(f.name)}</b>${f.brand ? ` <span class="muted">· ${esc(f.brand)}</span>` : ''}
       <div class="small muted">Per 100 g: ${fmtKcal(f.per.kcal)} kcal · P ${f.per.protein} g · C ${f.per.carbs} g · F ${f.per.fat} g</div></div>
     <div class="row">
