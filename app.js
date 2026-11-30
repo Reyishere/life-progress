@@ -64,10 +64,12 @@ function load() {
     const raw = localStorage.getItem(STORE);
     if (raw) return normalize(JSON.parse(raw));
   } catch (e) { console.warn('Load failed', e); }
-  return fresh();
+  return normalize({}); // a brand-new app gets every section (meta, coach, activity…) too
 }
 let state = load();
+let stateVersion = 0; // bumps on every save; used to reuse expensive calculations until data changes
 function save() {
+  stateVersion++;
   try { localStorage.setItem(STORE, JSON.stringify(state)); }
   catch (e) { toast('Could not save: ' + e.message); }
 }
@@ -327,8 +329,8 @@ let journalDate = dkey();
 let journalQuery = '';
 views.journal = () => {
   const saved = state.journal[journalDate] || {};
-  const draft = getDraft('j:' + journalDate);
-  const e = draft != null ? { ...saved, text: draft } : saved;
+  const draft = getDraft('j:' + journalDate), moodDraft = getDraft('jm:' + journalDate);
+  const e = { ...saved, ...(draft != null ? { text: draft } : {}), ...(moodDraft ? { mood: moodDraft } : {}) };
   const hasDraft = draft != null && draft !== (saved.text || '');
   const entries = Object.keys(state.journal).filter(journalHas).sort().reverse()
     .filter(k => !journalQuery || (state.journal[k].text || '').toLowerCase().includes(journalQuery.toLowerCase()));
@@ -359,7 +361,10 @@ views.journal = () => {
 views.journal.after = () => {
   const form = $('#journal-form');
   form.addEventListener('change', e => {
-    if (e.target.name === 'mood') $$('.mood', form).forEach(el => el.classList.toggle('on', el.previousElementSibling.checked));
+    if (e.target.name === 'mood') {
+      $$('.mood', form).forEach(el => el.classList.toggle('on', el.previousElementSibling.checked));
+      setDraft('jm:' + journalDate, +e.target.value); // keep the picked mood if the page re-renders
+    }
   });
   form.addEventListener('submit', e => {
     e.preventDefault();
@@ -368,7 +373,7 @@ views.journal.after = () => {
     const text = String(fd.get('text') || '').trim();
     if (!mood && !text) { toast('Pick a mood or write something first'); return; }
     state.journal[journalDate] = { mood, text, updated: Date.now() };
-    setDraft('j:' + journalDate, null);
+    setDraft('j:' + journalDate, null); setDraft('jm:' + journalDate, null);
     commit(); toast('Entry saved ✓');
   });
   // Auto-save the text as a draft while typing, so it survives closing the app.
@@ -477,7 +482,17 @@ const GOAL_STATUS = {
   early: { icon: '…', label: 'Too early', tone: 'info' },
 };
 
+// analyze() is used by Today, Progress, Insights and the coach; reuse the result while nothing changed.
+const analyzeCache = { results: new Map(), state: null, version: -1, day: '' };
 function analyze(N) {
+  const c = analyzeCache;
+  if (c.state !== state || c.version !== stateVersion || c.day !== dkey()) {
+    c.results.clear(); c.state = state; c.version = stateVersion; c.day = dkey();
+  }
+  if (!c.results.has(N)) c.results.set(N, analyzeFresh(N));
+  return c.results.get(N);
+}
+function analyzeFresh(N) {
   const today = dkey();
   const days = lastNDays(N);
   const moodDays = days.filter(k => state.journal[k]?.mood);
@@ -534,8 +549,8 @@ function analyze(N) {
 
   if (moodHabit.length) {
     const best = moodHabit[0], worst = moodHabit.at(-1);
-    if (best.diff >= 0.3) add('good', '😊', `On days you do <b>${esc(best.h.name)}</b>, your mood averages <b>${round(best.on)}</b> vs <b>${round(best.off)}</b> when you skip it. That's your strongest mood booster.`, 5);
-    if (worst !== best && worst.diff <= -0.3) add('info', '🔍', `Your mood is lower on days you do <b>${esc(worst.h.name)}</b> (${round(worst.on)} vs ${round(worst.off)}). It may be worth asking why.`, 3);
+    if (best.diff >= 0.3) add('good', '😊', `On days you do <b class="no-tr">${esc(best.h.name)}</b>, your mood averages <b>${round(best.on)}</b> vs <b>${round(best.off)}</b> when you skip it. That's your strongest mood booster.`, 5);
+    if (worst !== best && worst.diff <= -0.3) add('info', '🔍', `Your mood is lower on days you do <b class="no-tr">${esc(worst.h.name)}</b> (${round(worst.on)} vs ${round(worst.off)}). It may be worth asking why.`, 3);
   } else if (state.habits.length && moodDays.length < 10) {
     add('info', '📈', `Rate your mood on a few more days (${moodDays.length} so far in this period) to see which habits lift it.`, 1);
   }
@@ -561,22 +576,22 @@ function analyze(N) {
   const hs = habits.filter(x => x.rate != null);
   if (hs.length) {
     const top = hs.reduce((a, b) => b.rate > a.rate ? b : a);
-    if (top.rate >= 0.6) add('good', '🔥', `<b>${esc(top.h.name)}</b> is your most consistent habit at ${pct(top.rate)} of days.`, 2);
+    if (top.rate >= 0.6) add('good', '🔥', `<b class="no-tr">${esc(top.h.name)}</b> is your most consistent habit at ${pct(top.rate)} of days.`, 2);
     hs.filter(x => x.rate < 0.35 && x !== top).slice(0, 2).forEach(x =>
-      add('warn', '⚠', `<b>${esc(x.h.name)}</b> is only done on ${pct(x.rate)} of days. Try making it smaller or tying it to an existing routine.`, 3));
+      add('warn', '⚠', `<b class="no-tr">${esc(x.h.name)}</b> is only done on ${pct(x.rate)} of days. Try making it smaller or tying it to an existing routine.`, 3));
     hs.forEach(x => {
       if (x.recent != null && x.before != null && Math.abs(x.recent - x.before) >= 0.25)
-        add(x.recent > x.before ? 'good' : 'warn', x.recent > x.before ? '⬆' : '⬇', `<b>${esc(x.h.name)}</b> ${x.recent > x.before ? 'picked up' : 'slipped'}: ${pct(x.recent)} in the last 2 weeks vs ${pct(x.before)} the 2 weeks before.`, 3);
+        add(x.recent > x.before ? 'good' : 'warn', x.recent > x.before ? '⬆' : '⬇', `<b class="no-tr">${esc(x.h.name)}</b> ${x.recent > x.before ? 'picked up' : 'slipped'}: ${pct(x.recent)} in the last 2 weeks vs ${pct(x.before)} the 2 weeks before.`, 3);
     });
   }
 
   goals.forEach(({ g, f }) => {
     const u = g.unit ? ' ' + esc(g.unit) : '';
-    if (f.status === 'behind') add('warn', '🎯', `<b>${esc(g.title)}</b> is behind. At your current pace you'd finish around ${fmtDate(f.eta, { month: 'short', day: 'numeric', year: 'numeric' })}, after the ${fmtDate(g.deadline)} deadline. You need about <b>${fmtNum(f.need * 7)}${u}/week</b>.`, 5);
-    else if (f.status === 'ontrack') add('good', '🎯', `<b>${esc(g.title)}</b> is on track. You should reach it around ${fmtDate(f.eta)}, before the ${fmtDate(g.deadline)} deadline.`, 2);
-    else if (f.status === 'overdue') add('bad', '⏰', `<b>${esc(g.title)}</b> passed its deadline ${-f.daysLeft} days ago at ${Math.round(goalPct(g) * 100)}%. Set a new date or mark it achieved.`, 4);
-    else if (f.sinceUpdate != null && f.sinceUpdate >= 14 && f.status !== 'reached') add('warn', '💤', `No progress logged on <b>${esc(g.title)}</b> for ${f.sinceUpdate} days.`, 3);
-    else if (f.status === 'reached') add('good', '🏁', `<b>${esc(g.title)}</b> hit its target. Mark it achieved!`, 2);
+    if (f.status === 'behind') add('warn', '🎯', `<b class="no-tr">${esc(g.title)}</b> is behind. At your current pace you'd finish around ${fmtDate(f.eta, { month: 'short', day: 'numeric', year: 'numeric' })}, after the ${fmtDate(g.deadline)} deadline.${f.need != null ? ` You need about <b>${fmtNum(f.need * 7)}${u}/week</b>.` : ''}`, 5);
+    else if (f.status === 'ontrack') add('good', '🎯', `<b class="no-tr">${esc(g.title)}</b> is on track. You should reach it around ${fmtDate(f.eta)}, before the ${fmtDate(g.deadline)} deadline.`, 2);
+    else if (f.status === 'overdue') add('bad', '⏰', `<b class="no-tr">${esc(g.title)}</b> passed its deadline ${-f.daysLeft} days ago at ${Math.round(goalPct(g) * 100)}%. Set a new date or mark it achieved.`, 4);
+    else if (f.sinceUpdate != null && f.sinceUpdate >= 14 && f.status !== 'reached') add('warn', '💤', `No progress logged on <b class="no-tr">${esc(g.title)}</b> for ${f.sinceUpdate} days.`, 3);
+    else if (f.status === 'reached') add('good', '🏁', `<b class="no-tr">${esc(g.title)}</b> hit its target. Mark it achieved!`, 2);
   });
 
   if (areas.length) {
@@ -773,8 +788,9 @@ function weekSummary(wk) {
   const elapsed = days.filter(k => k <= today);
   // Habits: count only days that have passed and on which the habit existed
   const habits = state.habits.map(h => {
-    const done = days.filter(k => hDone(h, k)).length;
     const s = hSched(h);
+    // count only scheduled days (a Mon/Wed/Fri habit also ticked on Tuesday can't exceed 100%)
+    const done = days.filter(k => hDone(h, k) && (s.type === 'weekly' || hDue(h, k))).length;
     const possible = s.type === 'weekly'
       ? (days.some(k => habitExists(h, k)) ? s.times : 0)
       : elapsed.filter(k => hDue(h, k)).length;
@@ -863,7 +879,7 @@ views.review = () => {
               <div class="goal-meta"><span>${round(x.from, 2)} → ${round(x.to, 2)}${x.g.unit ? ' ' + esc(x.g.unit) : ''}</span><span>${Math.round(x.pctTo * 100)}% of target</span></div>
             </div>`;
           }).join('')}
-          ${s.achieved.map(g => `<div class="row"><span>🎉</span><b>${esc(g.title)}</b><span class="muted small">achieved ${fmtDate(g.doneDate)}</span></div>`).join('')}
+          ${s.achieved.map(g => `<div class="row"><span>🎉</span><b class="no-tr">${esc(g.title)}</b><span class="muted small">achieved ${fmtDate(g.doneDate)}</span></div>`).join('')}
         </div>` : '<p class="muted small">No goal progress logged this week.</p>'}
       </div>
 
@@ -969,6 +985,7 @@ views.settings.after = () => {
   } else ps.textContent = 'Not supported in this browser.';
   $('#import-file').addEventListener('change', async e => {
     const file = e.target.files[0];
+    e.target.value = ''; // so picking the same file again (e.g. after Cancel) still works
     if (!file) return;
     try {
       const data = JSON.parse(await file.text());
@@ -978,7 +995,6 @@ views.settings.after = () => {
       state = { ...normalize(data), photos: state.photos || [] };
       commit(); toast('Backup imported ✓');
     } catch (err) { toast('Import failed: ' + err.message); }
-    e.target.value = '';
   });
 };
 
@@ -1024,6 +1040,7 @@ function areaForm(a) {
     onSubmit: v => {
       if (v.remove === 'yes') {
         state.areas = state.areas.filter(x => x !== a);
+        if (goalFilter === a.id) goalFilter = 'all';
         state.goals.forEach(g => { if (g.areaId === a.id) g.areaId = ''; });
         state.habits.forEach(h => { if (h.areaId === a.id) h.areaId = ''; });
         commit(); toast('Area deleted'); return;
@@ -1109,7 +1126,7 @@ const actions = {
   'reset': () => {
     if (confirm('Delete ALL your data? This cannot be undone. Consider exporting a backup first.')) {
       if (typeof clearAllPhotos === 'function') clearAllPhotos().catch(() => {});
-      state = fresh(); commit(); toast('All data deleted');
+      state = normalize({}); commit(); toast('All data deleted');
     }
   },
 };
@@ -1142,7 +1159,8 @@ $('#more-btn').addEventListener('click', e => { e.stopPropagation(); setMoreOpen
 document.addEventListener('click', e => { if (!e.target.closest('#nav-more')) setMoreOpen(false); });
 window.addEventListener('hashchange', () => setMoreOpen(false));
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
-window.addEventListener('storage', e => { if (e.key === STORE) { state = load(); render(); } });
+// Another tab saved: reload, but not while a form is open here (its edit would be lost).
+window.addEventListener('storage', e => { if (e.key === STORE && !$('#modal').open) { state = load(); render(); } });
 // Render after all scripts (including coach.js) have registered their views.
 document.addEventListener('DOMContentLoaded', render);
 

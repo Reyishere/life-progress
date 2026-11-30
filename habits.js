@@ -20,7 +20,7 @@ function hDue(h, k) {
 const weekCount = (h, k) => weekDays(weekStart(parseKey(k))).filter(d => hDone(h, d)).length;
 function scheduleText(h) {
   const s = hSched(h);
-  const per = hTarget(h) > 1 ? ` · ${hTarget(h)}${h.unit ? ' ' + h.unit : '×'} a day` : '';
+  const per = hTarget(h) > 1 ? ` · ${hTarget(h)}${h.unit ? ' ' + esc(h.unit) : '×'} a day` : '';
   if (s.type === 'days') return (s.days.length === 5 && !s.days.includes(5) && !s.days.includes(6) ? 'Weekdays' : s.days.map(i => WEEKDAYS_SHORT[i]).join(', ')) + per;
   if (s.type === 'weekly') return `${s.times}× per week` + per;
   return 'Every day' + per;
@@ -135,7 +135,7 @@ views.habits = () => {
       return `<div class="habit-row">
         <button class="habit-name" data-action="edit-habit" data-id="${h.id}">
           <b>${esc(h.name)}</b>
-          <span class="small muted">${scheduleText(h)} · ${Math.round(rate30(h) * 100)}% · best ${bestStreak(h)}${h.reminder ? ` · ⏰ ${h.reminder}` : ''}</span>
+          <span class="small muted">${scheduleText(h)} · ${Math.round(rate30(h) * 100)}% · best ${bestStreak(h)}${h.reminder ? ` · ⏰ ${esc(h.reminder)}` : ''}</span>
         </button>
         <div class="days">${days.map(k => {
           const c = hCount(h, k), done = c >= t, due = hDue(h, k) || done;
@@ -251,7 +251,7 @@ function remindersCard() {
     <p class="small muted" style="margin:0">Reminders are added to your <b>Google Calendar</b> as repeating events, so your phone notifies you reliably even when the app is closed.</p>
     <div class="rem-list">
       ${REMINDER_PRESETS.map((r, i) => `<button class="rem-item" data-action="rem-preset" data-id="${i}"><span><b>${r.title}</b><br><span class="small muted">${r.time}${r.days ? ' · Sundays' : ' · daily'}</span></span>${icon('plus')}</button>`).join('')}
-      ${withRem.map(h => `<button class="rem-item" data-action="rem-habit" data-id="${h.id}"><span><b>${esc(h.name)}</b><br><span class="small muted">${h.reminder} · ${scheduleText(h)}</span></span>${icon('calendar')}</button>`).join('')}
+      ${withRem.map(h => `<button class="rem-item" data-action="rem-habit" data-id="${h.id}"><span><b>${esc(h.name)}</b><br><span class="small muted">${esc(h.reminder)} · ${scheduleText(h)}</span></span>${icon('calendar')}</button>`).join('')}
     </div>
   </div>`;
 }
@@ -267,6 +267,7 @@ Object.assign(actions, {
     else if (d.dec) n = Math.max(0, c - 1);
     else n = wasDone ? 0 : t;
     if (n <= 0) delete h.checks[k]; else h.checks[k] = t === 1 ? true : n;
+    if (n > 0 && h.created && k < h.created) h.created = k; // ticking an earlier day: the habit existed then
     if (!wasDone && n >= t) navigator.vibrate?.(25);
     commit();
   },

@@ -266,7 +266,7 @@ In "note", say in one short sentence which assumptions matter most (portion size
 
 function aiItemsHtml() {
   const c = addCtx, items = c.ai?.items || [];
-  if (!items.length) return '';
+  if (!items.length || c.aiSource !== c.tab) return ''; // results belong to the tab that asked for them
   return `<div class="food-list">${items.map((it, i) => `<label class="ai-item"><input type="checkbox" data-fa-ai="on" data-i="${i}" ${it.on ? 'checked' : ''}>
       <span class="fr-name">${esc(it.name)}</span>
       <input type="number" class="grams-in" data-fa-ai="grams" data-i="${i}" value="${it.grams}" min="1" step="any" aria-label="grams"><span class="muted small">g</span>
@@ -346,6 +346,11 @@ function upsertFood(food) {
   if (!f && food.barcode) f = n.foods.find(x => x.barcode === food.barcode);
   if (!f) f = n.foods.find(x => x.name === food.name && (x.brand || '') === (food.brand || ''));
   if (!f) { f = { ...food, id: uid(), uses: 0, source: food.source === 'basic' ? 'manual' : food.source }; n.foods.push(f); }
+  else if (food !== f && (food.source === 'manual' || food.source === 'label')) {
+    // You just typed or photographed new values: they win over the old saved ones.
+    Object.assign(f, { per: food.per, serving: food.serving || f.serving });
+  }
+  if (food.barcode && !f.barcode) f.barcode = food.barcode;
   f.uses = (f.uses || 0) + 1; f.lastUsed = dkey();
   return f;
 }
@@ -365,21 +370,26 @@ function stopCamera(c) {
 async function startScan() {
   const c = addCtx;
   if (!c) return;
+  stopCamera(c);
+  const token = c.scanId = uid(); // a newer Scan/Cancel makes this run stop quietly
+  const live = () => addCtx === c && c.scan && c.scanId === token;
   c.scan = true; c.sel = null; c.torchOn = false;
   renderAdd();
+  let stream = null;
   try {
     const wanted = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
     const supported = await BarcodeDetector.getSupportedFormats();
     const det = new BarcodeDetector({ formats: wanted.filter(f => supported.includes(f)) });
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-    if (addCtx !== c || !c.scan) { stream.getTracks().forEach(t => t.stop()); return; }
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    if (!live()) { stream.getTracks().forEach(t => t.stop()); return; }
     c.stream = stream;
     const v = $('#fa-video');
     v.srcObject = stream;
     await v.play();
+    if (!live()) return;
     const caps = stream.getVideoTracks()[0].getCapabilities?.() || {};
     if (caps.torch) $('#fa-torch').hidden = false;
-    while (addCtx === c && c.scan) {
+    while (live()) {
       const codes = await det.detect(v).catch(() => []);
       const hit = codes.find(x => /^\d{8,14}$/.test(x.rawValue));
       if (hit) {
@@ -391,8 +401,10 @@ async function startScan() {
       await new Promise(r => setTimeout(r, 150));
     }
   } catch (e) {
+    if (stream && c.stream !== stream) stream.getTracks().forEach(t => t.stop());
+    if (c.scanId !== token) return; // cancelled or restarted: not a real camera error
     stopCamera(c);
-    if (addCtx !== c) return;
+    if (addCtx !== c || !c.scan) return;
     c.scan = false; c.tab = 'search';
     c.status = e.name === 'NotAllowedError'
       ? 'Camera access was blocked. In Chrome: tap the icon left of the address (or App info → Permissions) and allow the camera, then try again.'
@@ -538,7 +550,7 @@ function renderAdd() {
       <button type="button" class="icon-btn" data-fa="close" aria-label="Close">✕</button></div>
     ${c.scan ? scannerHtml() : c.sel ? amountStep() : `<div class="tabs" style="margin:0">${canScan() ? '<button type="button" class="tab scan-tab" data-fa="scan">📷 Scan</button>' : ''}${tabs.map(([id, l]) => `<button type="button" class="tab ${c.tab === id ? 'active' : ''}" data-fa="tab" data-id="${id}">${l}</button>`).join('')}</div>${tabBody()}`}
   </div>`;
-  if (c.tab === 'ai' && c.ai) updateAiTotal();
+  if ((c.tab === 'ai' || c.tab === 'photo') && c.ai && c.aiSource === c.tab) updateAiTotal();
 }
 function updateAiTotal() {
   const items = addCtx.ai.items.filter(i => i.on);
@@ -558,7 +570,7 @@ async function addDialogClick(e) {
   const c = addCtx, a = el.dataset.fa, n = nut();
   if (a === 'close') { $('#modal').close(); return; }
   if (a === 'scan') { startScan(); return; }
-  if (a === 'scan-stop') { c.scan = false; stopCamera(c); renderAdd(); return; }
+  if (a === 'scan-stop') { c.scan = false; c.scanId = null; stopCamera(c); renderAdd(); return; }
   if (a === 'torch') { toggleTorch(); return; }
   if (a === 'tab') { c.tab = el.dataset.id; c.manualNote = ''; renderAdd(); ($('#fa-q') || $('#fa-sq') || $('#fa-ai') || $('#fa-manual input'))?.focus(); return; }
   if (a === 'back') { c.sel = null; renderAdd(); return; }
@@ -601,6 +613,7 @@ async function addDialogClick(e) {
 }
 async function runSearch() {
   const c = addCtx, q = ($('#fa-sq')?.value || '').trim();
+  if (!c || c.busy) return; // no overlapping requests
   c.sq = q;
   if (!q) return;
   c.busy = true; c.status = ''; c.results = null; renderAdd();
@@ -618,13 +631,14 @@ async function runSearch() {
 }
 async function runEstimate() {
   const c = addCtx, text = ($('#fa-ai')?.value || '').trim();
+  if (!c || c.busy) return; // e.g. Enter pressed twice: don't pay for two AI calls
   c.aiText = text;
   if (!text) { toast('Describe what you ate first'); return; }
   c.busy = true; c.aiErr = ''; c.ai = null; renderAdd();
   try {
     const res = await estimateMeal(text);
     if (addCtx !== c) return;
-    c.ai = res;
+    c.ai = res; c.aiSource = 'ai';
     if (!res.items.length) c.aiErr = res.note || 'No food found in the description.';
   } catch (e) {
     if (addCtx !== c) return;
@@ -634,7 +648,7 @@ async function runEstimate() {
 }
 async function runPhoto() {
   const c = addCtx;
-  if (!c?.photoBlob) return;
+  if (!c?.photoBlob || c.busy) return;
   c.pnote = ($('#fa-pnote')?.value || '').trim();
   c.busy = true; c.aiErr = ''; c.ai = null; renderAdd();
   try {
@@ -651,7 +665,7 @@ async function runPhoto() {
     } else {
       const res = await estimateMealPhoto(c.photoBlob, c.pnote);
       if (addCtx !== c) return;
-      c.ai = res;
+      c.ai = res; c.aiSource = 'photo';
       if (!res.items.length) c.aiErr = res.note || 'No food found in the photo.';
     }
   } catch (e) {
@@ -681,8 +695,10 @@ function addDialogInput(e) {
     else {
       const g = num(t.value);
       if (g > 0) {
-        const k = g / it.grams;
-        Object.assign(it, { grams: g, kcal: Math.round(it.kcal * k), protein: r1(it.protein * k), carbs: r1(it.carbs * k), fat: r1(it.fat * k) });
+        // Always scale from the AI's original values, so typing "1", "15", "150" doesn't compound rounding errors.
+        const b = it.base || (it.base = { grams: it.grams, kcal: it.kcal, protein: it.protein, carbs: it.carbs, fat: it.fat });
+        const k = g / b.grams;
+        Object.assign(it, { grams: g, kcal: Math.round(b.kcal * k), protein: r1(b.protein * k), carbs: r1(b.carbs * k), fat: r1(b.fat * k) });
         $('#fa-ai-m' + t.dataset.i).textContent = `${fmtKcal(it.kcal)} kcal · P ${it.protein} · C ${it.carbs} · F ${it.fat}`;
       }
     }
@@ -899,7 +915,16 @@ Object.assign(actions, {
     });
   },
   'food-copy': d => {
-    dayEntries(d.date).forEach(e => (nut().log[foodDate] ||= []).push({ ...e, id: uid() }));
+    dayEntries(d.date).forEach(e => {
+      if (e.waterId) { // a drink: recreate it so its water entry is linked on the new day too
+        const we = waterEntries(d.date).find(w => w.id === e.waterId);
+        if (we) { addDrink(we.kind, we.ml, foodDate); return; }
+        const { waterId, ...plain } = e;
+        (nut().log[foodDate] ||= []).push({ ...plain, id: uid() });
+        return;
+      }
+      (nut().log[foodDate] ||= []).push({ ...e, id: uid() });
+    });
     commit(); toast('Copied ✓');
   },
   'food-save-meal': d => {

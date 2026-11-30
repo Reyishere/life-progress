@@ -159,11 +159,13 @@ function cleanForReplay(content) {
 }
 const textOf = content => typeof content === 'string' ? content : content.filter(b => b.type === 'text').map(b => b.text).join('');
 
-let activeStream = null;
-async function callClaude({ system, messages, onText, effort = 'medium', format = null, track = true }) {
+// Each feature passes its own AbortSignal, so a Stop button only stops its own request.
+const abortedError = () => { const err = new Error('aborted'); err.aborted = true; return err; };
+async function callClaude({ system, messages, onText, effort = 'medium', format = null, signal = null }) {
   const key = getKey();
   if (!key) throw new Error('Add your API key in Coach settings first.');
   const sdk = await loadSdk();
+  if (signal?.aborted) throw abortedError(); // Stop pressed while the AI library was loading
   const client = new sdk.default({ apiKey: key, dangerouslyAllowBrowser: true });
   const model = currentModel();
   if (LANG === 'cs') { // answer in the app's language
@@ -178,25 +180,30 @@ async function callClaude({ system, messages, onText, effort = 'medium', format 
     system,
     messages,
   };
-  let stream = null;
+  let stream = null, usage = null, servedBy = model;
+  const onAbort = () => stream?.abort();
+  signal?.addEventListener('abort', onAbort);
   try {
     // Opus/Sonnet: if a safety filter declines, the API retries on a fallback model automatically.
     stream = model.fallback
       ? client.beta.messages.stream({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' })
       : client.messages.stream(params);
-    if (track) activeStream = stream; // background calls (memory) don't take over the Stop button
     for await (const ev of stream) {
-      if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') onText(ev.delta.text);
+      if (ev.type === 'message_start') {
+        usage = { ...ev.message.usage };
+        servedBy = AI_MODELS.find(m => m.id === ev.message.model) || model;
+      } else if (ev.type === 'message_delta' && ev.usage) usage = { ...usage, ...ev.usage };
+      else if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') onText(ev.delta.text);
     }
-    const msg = await stream.finalMessage();
-    trackSpend(model, msg.usage);
-    return msg;
+    return await stream.finalMessage();
   } catch (e) {
+    if (signal?.aborted) throw abortedError();
     const friendly = friendlyError(e, sdk);
-    if (friendly === null) { const err = new Error('aborted'); err.aborted = true; throw err; }
+    if (friendly === null) throw abortedError();
     throw new Error(friendly);
   } finally {
-    if (activeStream === stream) activeStream = null;
+    signal?.removeEventListener('abort', onAbort);
+    if (usage) trackSpend(servedBy, usage); // also counts stopped/failed answers, which are billed too
   }
 }
 
@@ -223,13 +230,17 @@ function renderMd(src) {
 }
 
 /* ---------- Coach state ---------- */
-function coachState() {
-  if (!state.coach || !Array.isArray(state.coach.messages)) state.coach = { messages: [], snapshot: '', started: '' };
-  return state.coach;
-}
 let coachPending = null; // { text } while a reply is streaming
 let coachError = '';
 let coachDraft = '';
+let coachCtl = null, reviewCtl = null; // AbortControllers for the chat and for weekly feedback
+function coachState() {
+  if (!state.coach || !Array.isArray(state.coach.messages)) state.coach = { messages: [], snapshot: '', started: '' };
+  const m = state.coach.messages;
+  // The app was closed mid-answer: put the unanswered question back in the input box.
+  if (!coachPending && m.length && m.at(-1).role === 'user') { coachDraft ||= m.pop().content; }
+  return state.coach;
+}
 
 const STARTERS = [
   ['📋', 'Review my last week', 'Review my last week. What went well, what didn’t, and what should I change next week?'],
@@ -244,14 +255,16 @@ async function sendToCoach(text) {
   if (!text || coachPending) return;
   if (!getKey()) { coachSettings(); return; }
   let c = coachState();
+  const ctl = coachCtl = new AbortController();
   // A chat from an earlier day: remember its key points, then start fresh with today's data.
   if (c.messages.length && c.started && c.started < dkey()) {
     const old = c.messages;
     state.coach = { messages: [], snapshot: '', started: '' };
     c = coachState();
     coachPending = { text: '' }; render();
-    await rememberChat(old); // so the new chat already knows yesterday's key points
+    await rememberChat(old, ctl.signal); // so the new chat already knows yesterday's key points
     coachPending = null;
+    if (ctl.signal.aborted) { coachDraft = text; render(); return; }
   }
   if (!c.messages.length) { c.snapshot = buildSnapshot(); c.memory = memoryText(); c.started = dkey(); }
   c.messages.push({ role: 'user', content: text, date: dkey() });
@@ -267,6 +280,7 @@ async function sendToCoach(text) {
         ...(c.memory ? [{ type: 'text', text: c.memory }] : []),
       ],
       messages: c.messages.map(m => ({ role: m.role, content: m.role === 'assistant' ? cleanForReplay(m.content) : m.content })),
+      signal: ctl.signal,
       onText: t => {
         coachPending.text += t;
         if (!raf) raf = setTimeout(() => {
@@ -320,7 +334,7 @@ function coachSettings() {
   form.insertAdjacentHTML('beforeend', `<p class="small muted" style="margin:0">Estimated spend this month: <b>${fmtUsd(sp.usd)}</b> over ${sp.requests} request${sp.requests === 1 ? '' : 's'}. Set a hard monthly limit in the <a href="${CONSOLE_URL}" target="_blank" rel="noopener">Claude Console</a> so you never pay more than you want.</p>
     <div class="mem-box"><div class="row"><b>🧠 Coach memory</b><span class="small muted">${state.coachMemory.length} note${state.coachMemory.length === 1 ? '' : 's'}</span><span class="spacer"></span>
       ${state.coachMemory.length ? '<button type="button" class="btn sm ghost danger" data-mem-clear>Clear all</button>' : ''}</div>
-      ${state.coachMemory.length ? `<ul class="mem-list">${[...state.coachMemory].reverse().map(m => `<li><span><span class="muted small">${fmtDate(m.date)}</span> ${esc(m.text)}</span><button type="button" class="icon-btn" data-mem-del="${m.id}" aria-label="Forget">✕</button></li>`).join('')}</ul>`
+      ${state.coachMemory.length ? `<ul class="mem-list">${[...state.coachMemory].reverse().map(m => `<li><span><span class="muted small">${fmtDate(m.date)}</span> ${esc(m.text)}</span><button type="button" class="icon-btn" data-mem-del="${esc(m.id)}" aria-label="Forget">✕</button></li>`).join('')}</ul>`
         : '<p class="small muted" style="margin:0">When a chat ends, the coach saves its key advice and your plans here, so it can follow up later.</p>'}</div>`);
   form.appendChild($('.form-actions', form)); // keep buttons last
   form.addEventListener('click', e => {
@@ -338,14 +352,14 @@ function memoryText() {
     + '\nUse this naturally: follow up on advice and commitments (did they try it, did it work?), don’t repeat the same advice, and build on what worked.';
 }
 const MEMORY_SCHEMA = { type: 'object', properties: { items: { type: 'array', items: { type: 'string' } } }, required: ['items'], additionalProperties: false };
-async function rememberChat(messages) {
+async function rememberChat(messages, signal = null) {
   if (!getKey() || !messages.some(m => m.role === 'assistant')) return;
   const transcript = messages.map(m => `${m.role === 'user' ? 'User' : 'Coach'}: ${textOf(m.content)}`).join('\n\n').slice(-12000);
   try {
     const msg = await callClaude({
       system: 'You maintain a personal life coach’s memory. From this conversation, extract 1–4 short notes worth remembering for future sessions: specific advice the coach gave, plans or commitments the user made, and important personal context or preferences. One sentence each, max 25 words, written about “the user”. If nothing is worth remembering, return an empty list.',
       messages: [{ role: 'user', content: transcript }],
-      onText: () => {}, effort: 'low', track: false,
+      onText: () => {}, effort: 'low', signal,
       format: { type: 'json_schema', schema: MEMORY_SCHEMA },
     });
     const items = JSON.parse(textOf(msg.content)).items || [];
@@ -535,7 +549,13 @@ views.coach.after = () => {
   const input = $('#coach-input');
   form.addEventListener('submit', e => { e.preventDefault(); const t = input.value; input.value = ''; coachDraft = ''; sendToCoach(t); });
   input.addEventListener('input', () => { coachDraft = input.value; });
-  input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
+  // Enter sends only with a real keyboard; on phones Enter makes a new line and you tap Send.
+  // Never send mid-composition (Czech diacritics, Gboard word suggestions).
+  const hardKeyboard = matchMedia('(pointer: fine)').matches;
+  input.addEventListener('keydown', e => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (hardKeyboard && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
+  });
   scrollChat();
   if (!coachPending) input.focus({ preventScroll: true });
 };
@@ -561,9 +581,11 @@ async function reviewFeedback(wk) {
     ...REVIEW_PROMPTS.map(p => r[p.name] ? `${p.name}: ${r[p.name]}` : '').filter(Boolean),
   ].filter(x => x !== '').join('\n');
   reviewAiBusy = wk; reviewAiText = ''; render();
+  const ctl = reviewCtl = new AbortController();
   let raf = 0;
   try {
     const msg = await callClaude({
+      signal: ctl.signal,
       system: [{ type: 'text', text: COACH_PERSONA }, { type: 'text', text: '# The user’s data\n\n' + buildSnapshot() }],
       messages: [{ role: 'user', content: `Here is my weekly review.\n\n${summary}\n\nGive me feedback on this week: (1) what I should be proud of, (2) any pattern or problem you notice, (3) 2–3 concrete suggestions for next week that build on my "focus" answer. Keep it under 200 words.` }],
       onText: t => {
@@ -572,7 +594,7 @@ async function reviewFeedback(wk) {
       },
     });
     if (msg.stop_reason === 'refusal') toast('The AI declined to give feedback on this review.');
-    else state.reviews[wk].ai = { text: textOf(msg.content), model: msg.model, date: dkey() };
+    else if (state.reviews[wk]) state.reviews[wk].ai = { text: textOf(msg.content), model: msg.model, date: dkey() }; // review may have been deleted meanwhile
   } catch (e) {
     if (!e.aborted) toast(e.message);
   }
@@ -582,7 +604,7 @@ async function reviewFeedback(wk) {
 
 function reviewAiCard(wk) {
   const r = state.reviews[wk] || {};
-  if (reviewAiBusy === wk) return `<div class="card coach-card"><div class="card-head"><h2>✦ Coach feedback</h2><button class="btn sm" data-action="coach-stop">■ Stop</button></div><div class="md" id="review-ai">${renderMd(reviewAiText) || '<span class="typing">Reading your week…</span>'}</div></div>`;
+  if (reviewAiBusy === wk) return `<div class="card coach-card"><div class="card-head"><h2>✦ Coach feedback</h2><button class="btn sm" data-action="review-stop">■ Stop</button></div><div class="md" id="review-ai">${renderMd(reviewAiText) || '<span class="typing">Reading your week…</span>'}</div></div>`;
   if (r.ai) return `<div class="card coach-card"><div class="card-head"><h2>✦ Coach feedback</h2><button class="btn sm" data-action="review-ai" data-date="${wk}">↻ Regenerate</button></div><div class="md">${renderMd(r.ai.text)}</div><p class="small muted" style="margin:8px 0 0">Generated ${fmtDate(r.ai.date)}</p></div>`;
   if (!reviewHas(wk)) return '';
   return `<div class="card coach-card row"><span>✦ <b>Want a second opinion?</b> <span class="muted">Your AI coach can give feedback on this week.</span></span><span class="spacer"></span>
@@ -593,14 +615,16 @@ function reviewAiCard(wk) {
 Object.assign(actions, {
   'coach-settings': () => coachSettings(),
   'coach-starter': d => sendToCoach(tr(STARTERS[+d.id][2])),
-  'coach-stop': () => { if (activeStream) activeStream.abort(); },
+  'coach-stop': () => coachCtl?.abort(),
+  'review-stop': () => reviewCtl?.abort(),
   'coach-new': async () => {
     if (coachPending) return;
     if (!confirm('Start a new chat? The coach will remember the key points of this one, and the new chat uses your latest data.')) return;
     const old = coachState().messages;
     state.coach = { messages: [], snapshot: '', started: '' }; coachError = '';
     coachPending = { text: '' }; commit();
-    await rememberChat(old);
+    coachCtl = new AbortController();
+    await rememberChat(old, coachCtl.signal);
     coachPending = null; render();
   },
   'report-open': d => { reportMonth = d.id; location.hash = '#report'; },

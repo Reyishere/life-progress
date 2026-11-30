@@ -30,22 +30,21 @@ async function phTx(mode, fn) {
 const phPut = (id, rec) => phTx('readwrite', s => s.put(rec, id));
 const phGet = id => phTx('readonly', s => s.get(id));
 const phDel = id => phTx('readwrite', s => s.delete(id));
-const clearAllPhotos = () => phTx('readwrite', s => s.clear()).then(() => { phUrls.forEach(u => URL.revokeObjectURL(u)); phUrls.clear(); });
+const clearAllPhotos = () => phTx('readwrite', s => s.clear()).then(() => { phUrls.forEach(p => p.then(u => u && URL.revokeObjectURL(u))); phUrls.clear(); });
 
-const phUrls = new Map(); // `${id}:${size}` → object URL
-async function photoUrl(id, size) {
+const phUrls = new Map(); // `${id}:${size}` → Promise<object URL> (a promise, so parallel loads share one URL)
+function photoUrl(id, size) {
   const key = `${id}:${size}`;
-  if (phUrls.has(key)) return phUrls.get(key);
-  const rec = await phGet(id);
-  if (!rec) return null;
-  const url = URL.createObjectURL(rec[size] || rec.full);
-  phUrls.set(key, url);
-  return url;
+  if (!phUrls.has(key)) {
+    phUrls.set(key, phGet(id).then(rec => rec ? URL.createObjectURL(rec[size] || rec.full) : null)
+      .catch(() => { phUrls.delete(key); return null; }));
+  }
+  return phUrls.get(key);
 }
 function forgetUrls(id) {
   for (const size of ['thumb', 'full']) {
     const key = `${id}:${size}`;
-    if (phUrls.has(key)) { URL.revokeObjectURL(phUrls.get(key)); phUrls.delete(key); }
+    if (phUrls.has(key)) { phUrls.get(key).then(u => u && URL.revokeObjectURL(u)); phUrls.delete(key); }
   }
 }
 async function loadPhotoImgs(root = document) {
@@ -91,7 +90,7 @@ async function deletePhoto(p) {
 /* ---------- Add photos ---------- */
 function openAddPhotos(date = dkey()) {
   const d = $('#modal');
-  const files = {};
+  const files = {}, previews = {};
   d.innerHTML = `<form class="form" id="ph-form" novalidate>
     <h2>Add progress photos</h2>
     <div class="field-row">
@@ -114,8 +113,10 @@ function openAddPhotos(date = dkey()) {
       if (!f) return;
       files[inp.dataset.pose] = f;
       const prev = $(`#ph-prev-${inp.dataset.pose}`, d);
+      if (previews[inp.dataset.pose]) URL.revokeObjectURL(previews[inp.dataset.pose]); // free the old preview
+      previews[inp.dataset.pose] = URL.createObjectURL(f);
       prev.innerHTML = `<img alt="">`;
-      prev.firstChild.src = URL.createObjectURL(f);
+      prev.firstChild.src = previews[inp.dataset.pose];
       $(`#ph-lbl-${inp.dataset.pose}`, d).textContent = 'Tap to change';
     } else if (inp.name === 'date' && inp.value) {
       const w = form.querySelector('[name=weight]');
@@ -123,6 +124,7 @@ function openAddPhotos(date = dkey()) {
     } else if (inp.name === 'weight') inp.dataset.touched = '1';
   });
   $('[data-close]', d).addEventListener('click', () => d.close());
+  d.addEventListener('close', () => Object.values(previews).forEach(u => URL.revokeObjectURL(u)), { once: true });
   form.addEventListener('submit', async e => {
     e.preventDefault();
     const poses = Object.keys(files);
@@ -139,10 +141,11 @@ function openAddPhotos(date = dkey()) {
         const full = await resizeImage(files[pose], 1440, 0.82);
         const thumb = await resizeImage(files[pose], 360, 0.75);
         const old = photoAt(pdate, pose);
-        if (old) await deletePhoto(old);
         const id = uid();
-        await phPut(id, { full: full.blob, thumb: thumb.blob });
+        await phPut(id, { full: full.blob, thumb: thumb.blob }); // store the new one first…
         photos().push({ id, date: pdate, pose, weight, note, w: full.w, h: full.h, size: full.blob.size + thumb.blob.size });
+        if (old) await deletePhoto(old);                         // …then remove the old one
+        save();
       }
       if (weight && nut().weight[pdate] == null) nut().weight[pdate] = r1(weight);
       cmp.after = pdate;
@@ -162,12 +165,12 @@ async function openPhotoViewer(id) {
   if (!p) return;
   const d = $('#modal');
   const w = p.weight ?? weightNear(p.date);
-  d.innerHTML = `<div class="form ph-viewer">
-    <div class="row" style="flex-wrap:nowrap"><h2>${poseName(p.pose)} · ${fmtDate(p.date, { day: 'numeric', month: 'short', year: 'numeric' })}</h2><span class="spacer"></span>
+  d.innerHTML = `<div class="form ph-viewer" data-viewing="${esc(p.id)}">
+    <div class="row" style="flex-wrap:nowrap"><h2>${esc(poseName(p.pose))} · ${fmtDate(p.date, { day: 'numeric', month: 'short', year: 'numeric' })}</h2><span class="spacer"></span>
       <button type="button" class="icon-btn" data-ph-act="close" aria-label="Close">✕</button></div>
-    <div class="ph-full"><img data-ph="${p.id}" data-size="full" alt="Progress photo"></div>
-    <div class="small muted">${w != null ? `${w} kg` : ''}${p.note ? ` · ${esc(p.note)}` : ''}</div>
-    <div class="row"><a class="btn sm" id="ph-dl" download="progress-${p.date}-${p.pose}.jpg">⬇ Save to device</a><span class="spacer"></span>
+    <div class="ph-full"><img data-ph="${esc(p.id)}" data-size="full" alt="Progress photo"></div>
+    <div class="small muted">${w != null ? `${esc(w)} kg` : ''}${p.note ? ` · ${esc(p.note)}` : ''}</div>
+    <div class="row"><a class="btn sm" id="ph-dl" download="progress-${esc(p.date)}-${esc(p.pose)}.jpg">⬇ Save to device</a><span class="spacer"></span>
       <button type="button" class="btn sm danger" data-ph-act="delete">Delete photo</button></div>
   </div>`;
   d.onclick = async e => {
@@ -180,7 +183,10 @@ async function openPhotoViewer(id) {
   d.addEventListener('close', () => { d.onclick = null; }, { once: true });
   d.showModal();
   await loadPhotoImgs(d);
-  $('#ph-dl', d).href = await photoUrl(p.id, 'full');
+  const url = await photoUrl(p.id, 'full');
+  // The viewer may have been closed or replaced by another dialog meanwhile.
+  const dl = $(`.ph-viewer[data-viewing="${CSS.escape(p.id)}"] #ph-dl`, d);
+  if (dl && d.open && url) dl.href = url;
 }
 
 /* ---------- Backup (photos only) ---------- */
@@ -207,15 +213,23 @@ async function importPhotos(file) {
     const data = JSON.parse(await file.text());
     if (data?.app !== 'life-progress-photos' || !Array.isArray(data.photos)) throw new Error('Not a Life Progress photo backup');
     let added = 0;
-    for (const p of data.photos) {
-      if (photos().some(x => x.id === p.id)) continue;
-      const old = photoAt(p.date, p.pose);
-      if (old) await deletePhoto(old);
-      await phPut(p.id, { full: b64ToBlob(p.full), thumb: b64ToBlob(p.thumb) });
-      const { full, thumb, ...meta } = p;
-      photos().push(meta); added++;
-    }
-    commit(); toast(`Imported ${added} photo${added === 1 ? '' : 's'} ✓`);
+    try {
+      for (const p of data.photos) {
+        // Only accept well-formed entries (a crafted file can't inject anything).
+        const ok = p && typeof p.id === 'string' && /^[\w-]{1,40}$/.test(p.id) && /^\d{4}-\d{2}-\d{2}$/.test(p.date)
+          && POSES.some(x => x[0] === p.pose) && typeof p.full === 'string' && typeof p.thumb === 'string';
+        if (!ok || photos().some(x => x.id === p.id)) continue;
+        let full, thumb;
+        try { full = b64ToBlob(p.full); thumb = b64ToBlob(p.thumb); } catch { continue; }
+        const old = photoAt(p.date, p.pose);
+        await phPut(p.id, { full, thumb }); // store first, then replace
+        photos().push({ id: p.id, date: p.date, pose: p.pose, weight: num(p.weight), note: String(p.note || '').slice(0, 300),
+          w: num(p.w), h: num(p.h), size: num(p.size) || full.size + thumb.size });
+        if (old) await deletePhoto(old);
+        added++;
+      }
+    } finally { commit(); } // keep whatever was imported even if a later photo fails
+    toast(`Imported ${added} photo${added === 1 ? '' : 's'} ✓`);
   } catch (e) { toast('Import failed: ' + e.message); }
 }
 

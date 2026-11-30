@@ -205,6 +205,24 @@ views.progress = () => {
   </div>`;
 };
 
+/* ---------- New day while the app stays open ---------- */
+// An installed app can sit in the background overnight. When it comes back on a new day,
+// pages that were showing "today" move to the new today instead of writing to yesterday.
+let lastToday = dkey();
+function checkNewDay() {
+  const now = dkey();
+  if (now === lastToday) return;
+  const prev = lastToday;
+  lastToday = now;
+  if (todayDate === prev) todayDate = now;
+  if (foodDate === prev) foodDate = now;
+  if (activityDate === prev) activityDate = now;
+  if (journalDate === prev) journalDate = now;
+  if (!$('#modal').open) render();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkNewDay(); });
+setInterval(checkNewDay, 60000);
+
 /* ---------- Actions ---------- */
 function weightForm(date) {
   openForm({

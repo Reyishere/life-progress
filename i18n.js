@@ -53,12 +53,17 @@ function patternOnly(s) {
   }
   return null;
 }
+const TR_CACHE = new Map(); // the same texts repeat a lot; remember results
 function tr(s) {
   if (LANG !== 'cs' || !s) return s;
+  const hit = TR_CACHE.get(s);
+  if (hit !== undefined) return hit;
   const lead = s.match(/^\s*/)[0], trail = s.match(/\s*$/)[0], core = s.trim();
-  if (!core || !/[A-Za-z]/.test(core)) return s;
-  const t = trCore(core);
-  return t == null ? s : lead + t + trail;
+  let out = s;
+  if (core && /[A-Za-z]/.test(core)) { const t = trCore(core); if (t != null) out = lead + t + trail; }
+  if (TR_CACHE.size > 5000) TR_CACHE.clear();
+  TR_CACHE.set(s, out);
+  return out;
 }
 // The user's own content is never translated (chat messages, journal text, names of foods…).
 const SKIP = '.md, .no-tr, textarea, script, style, .fr-name, .goal-title, .er-main > span:first-child, .entry p, .mem-list, .habit-name b, .msg.user';

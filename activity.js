@@ -21,12 +21,16 @@ const stepsGoal = () => act().goals.steps || 8000;
 function sleepHours(k) {
   const s = act().sleep[k];
   if (!s?.bed || !s?.wake) return null;
+  return hoursBetween(s.bed, s.wake);
+}
+function hoursBetween(bed, wake) {
   const m = t => { const [h, mm] = t.split(':').map(Number); return h * 60 + mm; };
-  let d = m(s.wake) - m(s.bed);
+  let d = m(wake) - m(bed);
   if (d <= 0) d += 1440;
   return d / 60;
 }
-const fmtHM = h => h == null ? '–' : `${Math.floor(h)}h ${pad(Math.round((h % 1) * 60))}m`;
+// Round to whole minutes first, so 7.999 h shows "8h 00m", not "7h 60m".
+const fmtHM = h => { if (h == null) return '–'; const m = Math.round(h * 60); return `${Math.floor(m / 60)}h ${pad(m % 60)}m`; };
 const cardioOn = k => act().cardio[k] || [];
 const cardioMin = k => cardioOn(k).reduce((s, c) => s + (c.min || 0), 0);
 const stepsOn = k => act().steps[k] || 0;
@@ -46,10 +50,10 @@ function sleepForm(date) {
     ],
     onSubmit: v => {
       if (!v.date || !v.bed || !v.wake) return 'Fill in both times';
+      const h = hoursBetween(v.bed, v.wake); // validate before changing anything
+      if (h > 16) return 'That’s more than 16 hours. Check the times';
       if (v.date !== date) delete act().sleep[date];
       act().sleep[v.date] = { bed: v.bed, wake: v.wake, q: +v.q };
-      const h = sleepHours(v.date);
-      if (h > 16) return 'That’s more than 16 hours. Check the times';
       commit(); toast(`😴 ${fmtHM(h)} saved`);
     },
   });
@@ -64,17 +68,29 @@ function stepsForm(date) {
     ],
     onSubmit: v => {
       const n = Math.round(num(v.steps) || 0);
+      if (!v.date) return 'Pick a day';
       if (n < 0 || n > 150000) return 'Enter a number of steps';
+      if (v.date !== date) delete act().steps[date]; // moved to another day
       if (n) act().steps[v.date] = n; else delete act().steps[v.date];
       commit(); toast(`👟 ${n.toLocaleString()} steps`);
     },
   });
 }
+// Add (or with a negative km, remove) distance on a goal, keeping its log in date order.
+function adjustGoalKm(goalId, km, date, note) {
+  const g = state.goals.find(x => x.id === goalId);
+  if (!g || !km) return null;
+  g.current = r1((num(g.current) ?? 0) + km);
+  (g.log ||= []).push({ date, value: g.current, note });
+  g.log.sort((a, b) => a.date.localeCompare(b.date));
+  return g;
+}
 function cardioForm(date, c) {
   const kmGoals = state.goals.filter(g => !g.done && /\bkm\b|kilomet/i.test(g.unit || ''));
+  const undoGoal = () => { if (c?.goalId && c.km) adjustGoalKm(c.goalId, -c.km, dkey(), `${tr('Removed')}: ${c.km} km`); };
   openForm({
     title: c ? 'Edit cardio' : '🏃 Add cardio',
-    onDelete: c ? () => { act().cardio[date] = cardioOn(date).filter(x => x.id !== c.id); commit(); } : null,
+    onDelete: c ? () => { undoGoal(); act().cardio[date] = cardioOn(date).filter(x => x.id !== c.id); commit(); } : null,
     fields: [
       { name: 'type', label: 'Activity', type: 'select', options: CARDIO.map(t => ({ value: t.id, label: `${t.icon} ${t.name}`, selected: (c?.type || 'run') === t.id })) },
       [{ name: 'min', label: 'Minutes', type: 'number', value: c?.min || 30 },
@@ -84,19 +100,21 @@ function cardioForm(date, c) {
     ],
     onSubmit: v => {
       const min = Math.round(num(v.min) || 0), km = num(v.km);
+      if (!v.date) return 'Pick a day';
       if (min <= 0 || min > 1440) return 'Enter the minutes';
       const t = CARDIO.find(x => x.id === v.type) || CARDIO[0];
       const kcal = Math.round(t.met * (latestWeight() || 75) * min / 60);
       const entry = { id: c?.id || uid(), type: t.id, min, km: km > 0 ? r1(km) : null, kcal };
+      let msg = `${t.icon} ${min} min${entry.km ? ` · ${entry.km} km` : ''} · ~${kcal} kcal`;
+      // Keep a linked goal in sync: new run adds its km; an edit adds only the difference.
+      const goalId = c ? c.goalId : v.goal;
+      if (goalId) {
+        const diff = r1((entry.km || 0) - (c?.km || 0));
+        const g = diff ? adjustGoalKm(goalId, diff, v.date, `${t.name} ${entry.km || 0} km`) : state.goals.find(x => x.id === goalId);
+        if (g) { entry.goalId = goalId; if (!c && entry.km) msg += ` · added to “${g.title}”`; }
+      }
       if (c) act().cardio[date] = cardioOn(date).filter(x => x.id !== c.id);
       (act().cardio[v.date] ||= []).push(entry);
-      let msg = `${t.icon} ${min} min${entry.km ? ` · ${entry.km} km` : ''} · ~${kcal} kcal`;
-      if (v.goal && entry.km) {
-        const g = state.goals.find(x => x.id === v.goal);
-        g.current = r1((num(g.current) ?? 0) + entry.km);
-        (g.log ||= []).push({ date: v.date, value: g.current, note: `${t.name} ${entry.km} km` });
-        msg += ` · added to “${g.title}”`;
-      }
       commit(); toast(msg);
     },
   });
@@ -175,7 +193,7 @@ views.activity = () => {
     </div>
   </div>`;
 };
-function fmtPace(c) { if (!c.km || !c.min) return ''; const p = c.min / c.km; return `${Math.floor(p)}:${pad(Math.round((p % 1) * 60))} /km`; }
+function fmtPace(c) { if (!c.km || !c.min) return ''; const s = Math.round(c.min * 60 / c.km); return `${Math.floor(s / 60)}:${pad(s % 60)} /km`; }
 
 /* ---------- Today strip ---------- */
 function activityStrip(k) {
