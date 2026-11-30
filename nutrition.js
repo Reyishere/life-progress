@@ -1,0 +1,654 @@
+'use strict';
+/* Food & nutrition: diary, targets, my foods, Open Food Facts search, AI meal estimates, weight. */
+
+// Typical values per 100 g: [name, kcal, protein, carbs, fat, serving label, serving grams]
+const BASIC_FOODS = [
+  ['Chicken breast, raw', 120, 22.5, 0, 2.6],
+  ['Chicken breast, cooked', 165, 31, 0, 3.6],
+  ['Egg', 143, 12.6, 0.7, 9.5, '1 egg', 55],
+  ['Rice, white, cooked', 130, 2.7, 28, 0.3],
+  ['Rice, white, dry', 360, 6.7, 79, 0.6],
+  ['Pasta, dry', 371, 13, 75, 1.5],
+  ['Pasta, cooked', 158, 5.8, 31, 0.9],
+  ['Oats (ovesné vločky)', 379, 13, 68, 6.5, '1 portion', 50],
+  ['Potatoes, boiled', 87, 1.9, 20, 0.1],
+  ['Bread (chléb)', 240, 8, 48, 1.2, '1 slice', 50],
+  ['Rohlík', 292, 9, 57, 3, '1 piece', 43],
+  ['Houskový knedlík', 210, 6.5, 42, 1.5, '1 slice', 40],
+  ['Banana', 89, 1.1, 23, 0.3, '1 medium', 120],
+  ['Apple', 52, 0.3, 14, 0.2, '1 medium', 180],
+  ['Orange', 47, 0.9, 12, 0.1, '1 medium', 150],
+  ['Milk 1.5%', 46, 3.4, 4.8, 1.5, '1 glass', 250],
+  ['Milk 3.5%', 64, 3.3, 4.7, 3.5, '1 glass', 250],
+  ['Greek yogurt 0%', 59, 10, 3.6, 0.4],
+  ['White yogurt 3%', 63, 4, 5, 3],
+  ['Tvaroh polotučný', 120, 13, 3.5, 5],
+  ['Tvaroh odtučněný', 70, 12.5, 4, 0.3],
+  ['Eidam 30%', 260, 29, 1, 16, '1 slice', 20],
+  ['Šunka (ham)', 110, 18, 1.5, 3.5, '1 slice', 20],
+  ['Butter', 717, 0.9, 0.1, 81, '1 tsp', 5],
+  ['Olive oil', 884, 0, 0, 100, '1 tbsp', 10],
+  ['Peanut butter', 588, 25, 20, 50, '1 tbsp', 15],
+  ['Almonds', 579, 21, 22, 50, 'handful', 30],
+  ['Salmon, raw', 208, 20, 0, 13],
+  ['Tuna, canned in water', 116, 26, 0, 1],
+  ['Beef mince 15% fat, raw', 215, 18.6, 0, 15],
+  ['Pork loin, raw', 143, 21, 0, 6],
+  ['Lentils, cooked', 116, 9, 20, 0.4],
+  ['Broccoli', 34, 2.8, 7, 0.4],
+  ['Tomato', 18, 0.9, 3.9, 0.2, '1 medium', 120],
+  ['Cucumber', 15, 0.7, 3.6, 0.1],
+  ['Avocado', 160, 2, 9, 15, '½ avocado', 70],
+  ['Whey protein', 400, 80, 8, 6, '1 scoop', 30],
+  ['Beer 12° (pivo)', 43, 0.5, 3.6, 0, '0.5 l', 500],
+  ['Coca-Cola', 42, 0, 10.6, 0, '0.33 l', 330],
+  ['Sugar', 400, 0, 100, 0, '1 tsp', 5],
+  ['Honey', 304, 0.3, 82, 0, '1 tsp', 7],
+  ['Dark chocolate 70%', 598, 7.8, 46, 43, '1 row', 20],
+  ['Pizza margherita', 266, 11, 33, 10, '1 pizza', 350],
+  ['French fries', 312, 3.4, 41, 15, '1 portion', 150],
+].map((r, i) => ({ id: 'b' + i, name: r[0], per: { kcal: r[1], protein: r[2], carbs: r[3], fat: r[4] }, serving: r[5] ? { label: r[5], grams: r[6] } : null, source: 'basic' }));
+
+const MEALS = [['breakfast', 'Breakfast', '🌅'], ['lunch', 'Lunch', '🍲'], ['dinner', 'Dinner', '🌙'], ['snack', 'Snacks', '🍎']];
+const MACROS = [['protein', 'Protein'], ['carbs', 'Carbs'], ['fat', 'Fat']];
+const OFF_FIELDS = 'code,product_name,product_name_cs,product_name_en,brands,nutriments,serving_quantity,serving_size';
+
+function nut() {
+  if (!state.nutrition) state.nutrition = { profile: null, targets: null, foods: [], meals: [], log: {}, weight: {} };
+  return state.nutrition;
+}
+const r1 = v => Math.round(v * 10) / 10;
+const fmtKcal = v => Math.round(v).toLocaleString('en-US').replace(/,/g, ' ');
+function macrosFor(per, grams) {
+  const f = grams / 100;
+  return { kcal: Math.round(per.kcal * f), protein: r1(per.protein * f), carbs: r1(per.carbs * f), fat: r1(per.fat * f) };
+}
+function dayEntries(k) { return nut().log[k] || []; }
+function dayTotals(k) {
+  return dayEntries(k).reduce((t, e) => ({ kcal: t.kcal + e.kcal, protein: t.protein + e.protein, carbs: t.carbs + e.carbs, fat: t.fat + e.fat }), { kcal: 0, protein: 0, carbs: 0, fat: 0 });
+}
+const mealName = id => MEALS.find(m => m[0] === id)?.[1] || 'Snacks';
+function defaultMeal() { const h = new Date().getHours(); return h < 10 ? 'breakfast' : h < 15 ? 'lunch' : h < 21 ? 'dinner' : 'snack'; }
+const latestWeight = () => { const w = nut().weight, ks = Object.keys(w).sort(); return ks.length ? w[ks.at(-1)] : null; };
+
+/* ---------- Targets ---------- */
+const ACTIVITY = [
+  [1.2, 'Sedentary (desk job, little exercise)'],
+  [1.375, 'Light (exercise 1–3× per week)'],
+  [1.55, 'Moderate (exercise 3–5× per week)'],
+  [1.725, 'Active (hard exercise 6–7× per week)'],
+  [1.9, 'Very active (physical job + training)'],
+];
+function calcTargets(p) {
+  const bmr = 10 * p.weight + 6.25 * p.height - 5 * p.age + (p.sex === 'm' ? 5 : -161);
+  const tdee = bmr * p.activity;
+  let kcal = p.goal === 'lose' ? Math.max(p.sex === 'm' ? 1500 : 1200, tdee - 500) : p.goal === 'gain' ? tdee + 300 : tdee;
+  kcal = Math.round(kcal / 10) * 10;
+  const protein = Math.round(p.weight * (p.goal === 'lose' ? 2.0 : 1.8));
+  const fat = Math.round(kcal * 0.27 / 9);
+  const carbs = Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4));
+  return { kcal, protein, carbs, fat, tdee: Math.round(tdee) };
+}
+function targetsForm() {
+  const n = nut(), p = n.profile || {};
+  openForm({
+    title: 'Calculate daily targets',
+    submit: 'Calculate & save',
+    fields: [
+      [{ name: 'sex', label: 'Sex', type: 'select', options: [{ value: 'm', label: 'Male', selected: p.sex !== 'f' }, { value: 'f', label: 'Female', selected: p.sex === 'f' }] },
+       { name: 'age', label: 'Age', type: 'number', value: p.age ?? '' }],
+      [{ name: 'height', label: 'Height (cm)', type: 'number', value: p.height ?? '' },
+       { name: 'weight', label: 'Weight (kg)', type: 'number', value: latestWeight() ?? p.weight ?? '' }],
+      { name: 'activity', label: 'Activity level', type: 'select', options: ACTIVITY.map(([v, l]) => ({ value: String(v), label: l, selected: +p.activity === v || (!p.activity && v === 1.375) })) },
+      { name: 'goal', label: 'Goal', type: 'select', options: [
+        { value: 'lose', label: 'Lose weight (about −0.5 kg per week)', selected: p.goal === 'lose' },
+        { value: 'keep', label: 'Keep my weight', selected: !p.goal || p.goal === 'keep' },
+        { value: 'gain', label: 'Gain weight / build muscle (slowly)', selected: p.goal === 'gain' },
+      ] },
+    ],
+    onSubmit: v => {
+      const prof = { sex: v.sex, age: num(v.age), height: num(v.height), weight: num(v.weight), activity: num(v.activity), goal: v.goal };
+      if (!prof.age || prof.age < 14 || prof.age > 100) return 'Enter your age';
+      if (!prof.height || prof.height < 120 || prof.height > 230) return 'Enter your height in cm';
+      if (!prof.weight || prof.weight < 30 || prof.weight > 300) return 'Enter your weight in kg';
+      n.profile = prof;
+      n.targets = calcTargets(prof);
+      if (!n.weight[dkey()]) n.weight[dkey()] = prof.weight;
+      commit(); toast(`Targets set: ${fmtKcal(n.targets.kcal)} kcal per day`);
+    },
+  });
+  $('#modal form').insertAdjacentHTML('beforeend', '<p class="small muted" style="margin:0">Uses the Mifflin–St Jeor formula. It’s an estimate: adjust after 2–3 weeks based on how your weight actually changes. Not medical advice.</p>');
+  $('#modal form').appendChild($('#modal .form-actions'));
+}
+function targetsManual() {
+  const t = nut().targets || { kcal: 2000, protein: 120, carbs: 220, fat: 65 };
+  openForm({
+    title: 'Edit daily targets',
+    fields: [
+      { name: 'kcal', label: 'Calories (kcal)', type: 'number', value: t.kcal },
+      [{ name: 'protein', label: 'Protein (g)', type: 'number', value: t.protein }, { name: 'carbs', label: 'Carbs (g)', type: 'number', value: t.carbs }],
+      { name: 'fat', label: 'Fat (g)', type: 'number', value: t.fat },
+    ],
+    onSubmit: v => {
+      const nt = { kcal: num(v.kcal), protein: num(v.protein), carbs: num(v.carbs), fat: num(v.fat) };
+      if (!nt.kcal || nt.kcal < 800) return 'Enter a calorie target';
+      nut().targets = { ...nut().targets, ...nt };
+      commit(); toast('Targets updated');
+    },
+  });
+}
+
+/* ---------- Open Food Facts ---------- */
+function offToFood(p) {
+  const n = p.nutriments || {};
+  let kcal = n['energy-kcal_100g'];
+  if (kcal == null && n.energy_100g != null) kcal = n.energy_100g / 4.184;
+  if (kcal == null) return null;
+  const brand = (Array.isArray(p.brands) ? p.brands.join(', ') : (p.brands || '')).replace(/\bxx:/g, '').replace(/-/g, ' ');
+  const sq = num(p.serving_quantity);
+  return {
+    name: p.product_name_cs || p.product_name || p.product_name_en || 'Unnamed product',
+    brand: brand.split(',').map(s => s.trim()).filter(Boolean).slice(0, 2).join(', '),
+    per: { kcal: r1(kcal), protein: r1(num(n.proteins_100g) ?? 0), carbs: r1(num(n.carbohydrates_100g) ?? 0), fat: r1(num(n.fat_100g) ?? 0) },
+    serving: sq ? { label: p.serving_size || `${sq} g`, grams: sq } : null,
+    source: 'off', barcode: p.code || '',
+  };
+}
+async function offSearch(q) {
+  const r = await fetch(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&page_size=30&langs=cs,en&fields=${OFF_FIELDS}`);
+  if (!r.ok) throw new Error('Search failed (' + r.status + ')');
+  const j = await r.json();
+  return (j.hits || []).map(offToFood).filter(Boolean);
+}
+async function offBarcode(code) {
+  const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${OFF_FIELDS}`);
+  if (r.status === 404) return [];
+  if (!r.ok) throw new Error('Lookup failed (' + r.status + ')');
+  const j = await r.json();
+  const f = j.status === 1 && j.product ? offToFood({ ...j.product, code }) : null;
+  return f ? [f] : [];
+}
+
+/* ---------- AI meal estimate ---------- */
+const MEAL_SCHEMA = {
+  type: 'object',
+  properties: {
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' }, grams: { type: 'number' }, kcal: { type: 'number' },
+          protein: { type: 'number' }, carbs: { type: 'number' }, fat: { type: 'number' },
+        },
+        required: ['name', 'grams', 'kcal', 'protein', 'carbs', 'fat'],
+        additionalProperties: false,
+      },
+    },
+    note: { type: 'string' },
+  },
+  required: ['items', 'note'],
+  additionalProperties: false,
+};
+const ESTIMATE_PROMPT = `You estimate the nutrition of meals for a food diary. The user describes what they ate, often in Czech or English, sometimes with Czech dishes (e.g. svíčková, knedlíky, guláš, smažený sýr, chlebíček).
+For each distinct food or drink, return one item with: a short name in the user's language, the estimated amount in grams (use ml ≈ g for drinks), and kcal, protein, carbs and fat in grams FOR THAT AMOUNT (not per 100 g).
+If no amount is given, assume a typical adult portion in a Czech household or restaurant. Split composite dishes into their main parts when that is more accurate (e.g. svíčková: sauce, beef, knedlíky).
+In "note", say in one short sentence which assumptions matter most (portion sizes, cooking fat). If the text is not about food, return no items and explain in the note.`;
+
+async function estimateMeal(text) {
+  const msg = await callClaude({
+    system: ESTIMATE_PROMPT,
+    messages: [{ role: 'user', content: text }],
+    onText: () => {},
+    effort: 'low',
+    format: { type: 'json_schema', schema: MEAL_SCHEMA },
+  });
+  if (msg.stop_reason === 'refusal') throw new Error('The AI declined to estimate this.');
+  const data = JSON.parse(textOf(msg.content));
+  return {
+    note: data.note,
+    items: data.items.map(it => ({ ...it, grams: Math.max(1, Math.round(it.grams)), kcal: Math.round(it.kcal), protein: r1(it.protein), carbs: r1(it.carbs), fat: r1(it.fat), on: true })),
+  };
+}
+
+/* ---------- Logging ---------- */
+function upsertFood(food) {
+  const n = nut();
+  let f = food.id && food.source !== 'basic' ? n.foods.find(x => x.id === food.id) : null;
+  if (!f && food.barcode) f = n.foods.find(x => x.barcode === food.barcode);
+  if (!f) f = n.foods.find(x => x.name === food.name && (x.brand || '') === (food.brand || ''));
+  if (!f) { f = { ...food, id: uid(), uses: 0, source: food.source === 'basic' ? 'manual' : food.source }; n.foods.push(f); }
+  f.uses = (f.uses || 0) + 1; f.lastUsed = dkey();
+  return f;
+}
+function logFood(food, grams, meal, date) {
+  const f = upsertFood(food);
+  (nut().log[date] ||= []).push({ id: uid(), meal, name: f.brand ? `${f.name} · ${f.brand}` : f.name, grams, foodId: f.id, ...macrosFor(f.per, grams) });
+}
+function logRaw(item, meal, date) {
+  (nut().log[date] ||= []).push({ id: uid(), meal, name: item.name, grams: item.grams, kcal: item.kcal, protein: item.protein, carbs: item.carbs, fat: item.fat });
+}
+
+/* ---------- Add-food dialog ---------- */
+let addCtx = null;
+function openAddFood(date, meal) {
+  addCtx = { date, meal, tab: 'mine', q: '', sq: '', results: null, status: '', busy: false, sel: null, aiText: '', ai: null, aiErr: '' };
+  renderAdd();
+  const d = $('#modal');
+  if (!d.open) d.showModal();
+  $('#fa-q')?.focus();
+}
+function foodRow(f, attrs) {
+  const sv = f.serving ? ` · ${esc(f.serving.label)}` : '';
+  return `<button type="button" class="food-row" ${attrs}>
+    <span class="fr-name">${esc(f.name)}${f.brand ? ` <span class="muted">· ${esc(f.brand)}</span>` : ''}${f.source === 'basic' ? ' <span class="chip">basic</span>' : ''}</span>
+    <span class="fr-meta">${fmtKcal(f.per.kcal)} kcal / 100 g${sv}</span></button>`;
+}
+function mineListHtml() {
+  const n = nut(), q = addCtx.q.trim().toLowerCase();
+  const match = s => !q || s.toLowerCase().includes(q);
+  const meals = n.meals.filter(m => match(m.name));
+  const mine = n.foods.filter(f => match(`${f.name} ${f.brand || ''}`)).sort((a, b) => (b.uses || 0) - (a.uses || 0) || a.name.localeCompare(b.name));
+  const basics = BASIC_FOODS.filter(f => match(f.name) && !n.foods.some(m => m.name === f.name && !m.brand));
+  let h = '';
+  if (meals.length) h += `<div class="fr-group">Saved meals</div>` + meals.map(m => `<div class="row" style="flex-wrap:nowrap;gap:4px">
+      <button type="button" class="food-row" data-fa="meal" data-id="${m.id}"><span class="fr-name">📋 ${esc(m.name)}</span><span class="fr-meta">${m.items.length} item${m.items.length === 1 ? '' : 's'} ·${fmtKcal(m.items.reduce((s, i) => s + i.kcal, 0))} kcal</span></button>
+      <button type="button" class="icon-btn" title="Delete saved meal" data-fa="del-meal" data-id="${m.id}">✕</button></div>`).join('');
+  if (mine.length) h += `<div class="fr-group">My foods</div>` + mine.map(f => `<div class="row" style="flex-wrap:nowrap;gap:4px">${foodRow(f, `data-fa="pick" data-src="mine" data-id="${f.id}"`)}<button type="button" class="icon-btn" title="Remove from My foods" data-fa="del-food" data-id="${f.id}">✕</button></div>`).join('');
+  if (basics.length) h += `<div class="fr-group">Basic foods</div>` + basics.map(f => foodRow(f, `data-fa="pick" data-src="basic" data-id="${f.id}"`)).join('');
+  return h || `<p class="muted small">Nothing found. Try the <b>Search</b> tab or <b>Describe (AI)</b>.</p>`;
+}
+function tabBody() {
+  const c = addCtx;
+  if (c.tab === 'mine') return `<input id="fa-q" type="search" placeholder="Filter my foods…" value="${esc(c.q)}" autocomplete="off">
+    <div class="food-list" id="fa-list">${mineListHtml()}</div>`;
+  if (c.tab === 'search') return `<div class="row" style="flex-wrap:nowrap"><input id="fa-sq" type="search" placeholder="Product name or barcode number…" value="${esc(c.sq)}" autocomplete="off">
+      <button type="button" class="btn primary" data-fa="search" ${c.busy ? 'disabled' : ''}>Search</button></div>
+    <div class="food-list">${c.busy ? '<p class="muted small">Searching Open Food Facts…</p>' : c.status ? `<p class="muted small">${esc(c.status)}</p>` : ''}
+      ${(c.results || []).map((f, i) => foodRow(f, `data-fa="pick" data-src="res" data-id="${i}"`)).join('')}</div>
+    <p class="small muted" style="margin:0">Data from <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>, a free community database. Check values against the label.</p>`;
+  if (c.tab === 'ai') {
+    if (!getKey()) return `<p>AI estimates use your AI Coach key. <a href="#coach" data-fa="close">Set up the AI Coach</a> first.</p>`;
+    const items = c.ai?.items || [];
+    return `<textarea id="fa-ai" rows="3" placeholder="e.g. svíčková se 4 knedlíky a malé pivo, or: 2 eggs, toast with butter, coffee with milk">${esc(c.aiText)}</textarea>
+      <div><button type="button" class="btn primary" data-fa="estimate" ${c.busy ? 'disabled' : ''}>${c.busy ? 'Estimating…' : '✦ Estimate'}</button></div>
+      ${c.aiErr ? `<p class="small" style="color:var(--bad);margin:0">${esc(c.aiErr)}</p>` : ''}
+      ${items.length ? `<div class="food-list">${items.map((it, i) => `<label class="ai-item"><input type="checkbox" data-fa-ai="on" data-i="${i}" ${it.on ? 'checked' : ''}>
+          <span class="fr-name">${esc(it.name)}</span>
+          <input type="number" class="grams-in" data-fa-ai="grams" data-i="${i}" value="${it.grams}" min="1" step="any" aria-label="grams"><span class="muted small">g</span>
+          <span class="fr-meta" id="fa-ai-m${i}">${fmtKcal(it.kcal)} kcal · P ${it.protein} · C ${it.carbs} · F ${it.fat}</span></label>`).join('')}</div>
+        <p class="small muted" style="margin:0">${esc(c.ai.note || '')}</p>
+        <div class="row"><button type="button" class="btn primary" data-fa="ai-add">Add selected</button><span class="muted small" id="fa-ai-total"></span></div>` : ''}`;
+  }
+  // manual
+  return `<form id="fa-manual" class="stack" novalidate>
+      <label class="field"><span>Food name</span><input name="name" required placeholder="e.g. Grandma’s goulash"></label>
+      <div class="field-row"><label class="field"><span>Amount eaten (g)</span><input name="grams" type="number" step="any" value="100"></label>
+        <label class="field"><span>Calories (kcal)</span><input name="kcal" type="number" step="any"></label></div>
+      <div class="field-row"><label class="field"><span>Protein (g)</span><input name="protein" type="number" step="any" value="0"></label>
+        <label class="field"><span>Carbs (g)</span><input name="carbs" type="number" step="any" value="0"></label></div>
+      <div class="field-row"><label class="field"><span>Fat (g)</span><input name="fat" type="number" step="any" value="0"></label>
+        <label class="field"><span>Barcode (optional)</span><input name="barcode" inputmode="numeric" placeholder="for later scanning"></label></div>
+      <label class="row small"><input type="checkbox" name="save" checked style="width:auto"> Save to My foods for next time</label>
+      <div><button class="btn primary" type="submit">Add</button></div>
+      <p class="small muted" style="margin:0">Enter values for the amount you ate. Tip: on a label, use the “per 100 g” column with amount 100.</p>
+    </form>`;
+}
+function amountStep() {
+  const s = addCtx.sel, f = s.food;
+  const m = macrosFor(f.per, s.grams);
+  const sv = f.serving;
+  return `<button type="button" class="btn sm ghost" data-fa="back" style="align-self:flex-start">‹ Back</button>
+    <div><b>${esc(f.name)}</b>${f.brand ? ` <span class="muted">· ${esc(f.brand)}</span>` : ''}
+      <div class="small muted">Per 100 g: ${fmtKcal(f.per.kcal)} kcal · P ${f.per.protein} g · C ${f.per.carbs} g · F ${f.per.fat} g</div></div>
+    <div class="row">
+      <label class="field" style="width:130px"><span>Amount (g)</span><input id="fa-grams" type="number" min="1" step="any" value="${s.grams}"></label>
+      ${sv ? `<div class="row" style="align-self:flex-end">${[0.5, 1, 2].map(x => `<button type="button" class="btn sm" data-fa="srv" data-x="${x}">${x === 0.5 ? '½' : x}× ${esc(sv.label)}</button>`).join('')}</div>` : ''}
+    </div>
+    <div class="calc" id="fa-calc">${calcHtml(m)}</div>
+    <div class="row">
+      <select id="fa-meal" style="width:auto">${MEALS.map(([id, l]) => `<option value="${id}" ${id === addCtx.meal ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <button type="button" class="btn primary" data-fa="add">Add to diary</button>
+    </div>`;
+}
+const calcHtml = m => `<b>${fmtKcal(m.kcal)} kcal</b><span>Protein ${m.protein} g</span><span>Carbs ${m.carbs} g</span><span>Fat ${m.fat} g</span>`;
+
+function renderAdd() {
+  const c = addCtx;
+  const tabs = [['mine', 'My foods'], ['search', 'Search'], ['ai', '✦ Describe (AI)'], ['manual', 'Manual']];
+  $('#modal').innerHTML = `<div class="form food-dialog">
+    <div class="row" style="flex-wrap:nowrap"><h2>Add to ${esc(mealName(c.meal))}</h2><span class="muted small">${c.date === dkey() ? 'today' : fmtDate(c.date)}</span><span class="spacer"></span>
+      <button type="button" class="icon-btn" data-fa="close" aria-label="Close">✕</button></div>
+    ${c.sel ? amountStep() : `<div class="tabs" style="margin:0">${tabs.map(([id, l]) => `<button type="button" class="tab ${c.tab === id ? 'active' : ''}" data-fa="tab" data-id="${id}">${l}</button>`).join('')}</div>${tabBody()}`}
+  </div>`;
+  if (c.tab === 'ai' && c.ai) updateAiTotal();
+}
+function updateAiTotal() {
+  const items = addCtx.ai.items.filter(i => i.on);
+  const el = $('#fa-ai-total');
+  if (el) el.textContent = items.length ? `${items.length} item${items.length > 1 ? 's' : ''} · ${fmtKcal(items.reduce((s, i) => s + i.kcal, 0))} kcal` : '';
+}
+function afterAdd(msg) {
+  commit();
+  toast(msg);
+  $('#modal').close();
+}
+
+async function addDialogClick(e) {
+  if (!addCtx) return;
+  const el = e.target.closest('[data-fa]');
+  if (!el) return;
+  const c = addCtx, a = el.dataset.fa, n = nut();
+  if (a === 'close') { $('#modal').close(); return; }
+  if (a === 'tab') { c.tab = el.dataset.id; renderAdd(); ($('#fa-q') || $('#fa-sq') || $('#fa-ai') || $('#fa-manual input'))?.focus(); return; }
+  if (a === 'back') { c.sel = null; renderAdd(); return; }
+  if (a === 'pick') {
+    const src = el.dataset.src, id = el.dataset.id;
+    const food = src === 'mine' ? n.foods.find(f => f.id === id) : src === 'basic' ? BASIC_FOODS.find(f => f.id === id) : c.results[+id];
+    if (!food) return;
+    c.sel = { food, grams: food.serving?.grams || 100 };
+    renderAdd(); $('#fa-grams')?.select();
+    return;
+  }
+  if (a === 'srv') { c.sel.grams = round(c.sel.food.serving.grams * +el.dataset.x, 1); renderAdd(); return; }
+  if (a === 'add') {
+    const g = num($('#fa-grams').value);
+    if (!g || g <= 0) { toast('Enter an amount in grams'); return; }
+    const meal = $('#fa-meal').value;
+    logFood(c.sel.food, g, meal, c.date);
+    afterAdd(`Added to ${mealName(meal).toLowerCase()} ✓`);
+    return;
+  }
+  if (a === 'meal') {
+    const m = n.meals.find(x => x.id === el.dataset.id);
+    m.items.forEach(it => logRaw(it, c.meal, c.date));
+    afterAdd(`Added “${m.name}” ✓`);
+    return;
+  }
+  if (a === 'del-meal') { if (confirm('Delete this saved meal?')) { n.meals = n.meals.filter(x => x.id !== el.dataset.id); save(); $('#fa-list').innerHTML = mineListHtml(); } return; }
+  if (a === 'del-food') { if (confirm('Remove this food from My foods? Diary entries stay.')) { n.foods = n.foods.filter(x => x.id !== el.dataset.id); save(); $('#fa-list').innerHTML = mineListHtml(); } return; }
+  if (a === 'search') { runSearch(); return; }
+  if (a === 'estimate') { runEstimate(); return; }
+  if (a === 'ai-add') {
+    const items = c.ai.items.filter(i => i.on);
+    if (!items.length) { toast('Select at least one item'); return; }
+    items.forEach(it => logRaw(it, c.meal, c.date));
+    afterAdd(`Added ${items.length} item${items.length > 1 ? 's' : ''} ✓`);
+  }
+}
+async function runSearch() {
+  const c = addCtx, q = ($('#fa-sq')?.value || '').trim();
+  c.sq = q;
+  if (!q) return;
+  c.busy = true; c.status = ''; c.results = null; renderAdd();
+  try {
+    const res = /^\d{8,14}$/.test(q) ? await offBarcode(q) : await offSearch(q);
+    if (addCtx !== c) return;
+    c.results = res;
+    c.status = res.length ? '' : /^\d+$/.test(q) ? 'No product with this barcode. Add it in the Manual tab (with the barcode) and it will be remembered.' : 'Nothing found. Try a simpler or Czech name, or use Describe (AI).';
+  } catch (e) {
+    if (addCtx !== c) return;
+    c.status = 'Could not reach Open Food Facts. Check your internet connection. (' + e.message + ')';
+  }
+  c.busy = false; renderAdd();
+  $('#fa-sq')?.focus();
+}
+async function runEstimate() {
+  const c = addCtx, text = ($('#fa-ai')?.value || '').trim();
+  c.aiText = text;
+  if (!text) { toast('Describe what you ate first'); return; }
+  c.busy = true; c.aiErr = ''; c.ai = null; renderAdd();
+  try {
+    const res = await estimateMeal(text);
+    if (addCtx !== c) return;
+    c.ai = res;
+    if (!res.items.length) c.aiErr = res.note || 'No food found in the description.';
+  } catch (e) {
+    if (addCtx !== c) return;
+    c.aiErr = e.aborted ? '' : e.message;
+  }
+  c.busy = false; renderAdd();
+}
+function addDialogInput(e) {
+  if (!addCtx) return;
+  const t = e.target, c = addCtx;
+  if (t.id === 'fa-q') { c.q = t.value; $('#fa-list').innerHTML = mineListHtml(); }
+  else if (t.id === 'fa-sq') c.sq = t.value;
+  else if (t.id === 'fa-ai') c.aiText = t.value;
+  else if (t.id === 'fa-grams') { const g = num(t.value); if (g > 0) { c.sel.grams = g; $('#fa-calc').innerHTML = calcHtml(macrosFor(c.sel.food.per, g)); } }
+  else if (t.dataset.faAi) {
+    const it = c.ai.items[+t.dataset.i];
+    if (t.dataset.faAi === 'on') it.on = t.checked;
+    else {
+      const g = num(t.value);
+      if (g > 0) {
+        const k = g / it.grams;
+        Object.assign(it, { grams: g, kcal: Math.round(it.kcal * k), protein: r1(it.protein * k), carbs: r1(it.carbs * k), fat: r1(it.fat * k) });
+        $('#fa-ai-m' + t.dataset.i).textContent = `${fmtKcal(it.kcal)} kcal · P ${it.protein} · C ${it.carbs} · F ${it.fat}`;
+      }
+    }
+    updateAiTotal();
+  }
+}
+function addDialogKey(e) {
+  if (!addCtx || e.key !== 'Enter') return;
+  if (e.target.id === 'fa-sq') { e.preventDefault(); runSearch(); }
+  else if (e.target.id === 'fa-grams') { e.preventDefault(); $('[data-fa=add]')?.click(); }
+  else if (e.target.id === 'fa-ai' && !e.shiftKey) { e.preventDefault(); runEstimate(); }
+}
+function addDialogSubmit(e) {
+  if (!addCtx || e.target.id !== 'fa-manual') return;
+  e.preventDefault();
+  const fd = new FormData(e.target), v = Object.fromEntries([...fd.entries()].map(([k, x]) => [k, String(x).trim()]));
+  const grams = num(v.grams), kcal = num(v.kcal);
+  if (!v.name) { toast('Enter a food name'); return; }
+  if (!grams || grams <= 0) { toast('Enter the amount in grams'); return; }
+  if (kcal == null) { toast('Enter the calories'); return; }
+  const item = { name: v.name, grams, kcal: Math.round(kcal), protein: r1(num(v.protein) ?? 0), carbs: r1(num(v.carbs) ?? 0), fat: r1(num(v.fat) ?? 0) };
+  if (v.save) {
+    const k = 100 / grams;
+    logFood({ name: v.name, brand: '', per: { kcal: r1(item.kcal * k), protein: r1(item.protein * k), carbs: r1(item.carbs * k), fat: r1(item.fat * k) }, serving: { label: `${grams} g`, grams }, source: 'manual', barcode: v.barcode || '' }, grams, addCtx.meal, addCtx.date);
+  } else logRaw(item, addCtx.meal, addCtx.date);
+  afterAdd('Added ✓');
+}
+(() => {
+  const d = $('#modal');
+  d.addEventListener('click', addDialogClick);
+  d.addEventListener('input', addDialogInput);
+  d.addEventListener('change', addDialogInput);
+  d.addEventListener('keydown', addDialogKey);
+  d.addEventListener('submit', addDialogSubmit);
+  d.addEventListener('close', () => { addCtx = null; });
+})();
+
+/* ---------- Food page ---------- */
+let foodDate = dkey();
+function progressRow(label, val, target, unit) {
+  const p = target ? val / target : 0;
+  const over = target && val > target * 1.05;
+  return `<div class="macro">
+    <div class="row small"><span>${label}</span><span class="spacer"></span><span class="num"><b>${unit === 'kcal' ? fmtKcal(val) : r1(val)}</b>${target ? ` / ${unit === 'kcal' ? fmtKcal(target) : target} ${unit}` : ` ${unit}`}</span></div>
+    <div class="bar"><i style="width:${Math.min(100, p * 100)}%;${over ? 'background:var(--warn)' : ''}"></i></div>
+  </div>`;
+}
+views.food = () => {
+  const n = nut(), t = n.targets, k = foodDate, today = dkey();
+  const tot = dayTotals(k), entries = dayEntries(k);
+  const left = t ? t.kcal - tot.kcal : null;
+  const yest = dkey(addDays(parseKey(k), -1));
+  const days7 = Array.from({ length: 7 }, (_, i) => dkey(addDays(parseKey(k), i - 6)));
+  const wk = Object.keys(n.weight).sort();
+  const wk60 = wk.filter(d => d >= dkey(addDays(new Date(), -90)));
+  const wToday = n.weight[k];
+
+  return `
+  <div class="page-head">
+    <div><h1>Food</h1><p>Track calories and macros, and see how food connects to the rest of your life.</p></div>
+    <div class="row">
+      <button class="btn sm" data-action="food-day" data-date="${yest}">‹</button>
+      <b style="min-width:150px;text-align:center">${k === today ? 'Today' : fmtDate(k, { weekday: 'short', month: 'short', day: 'numeric' })}</b>
+      <button class="btn sm" data-action="food-day" data-date="${dkey(addDays(parseKey(k), 1))}" ${k >= today ? 'disabled' : ''}>›</button>
+      ${k !== today ? `<button class="btn sm ghost" data-action="food-day" data-date="${today}">Today</button>` : ''}
+    </div>
+  </div>
+
+  <div class="card food-summary">
+    <div class="kcal-big">
+      <div class="small muted">${t ? (left >= 0 ? 'Calories left' : 'Over target') : 'Calories eaten'}</div>
+      <div class="value">${t ? fmtKcal(Math.abs(left)) : fmtKcal(tot.kcal)}<span class="muted small"> kcal</span></div>
+      <div class="small muted">${t ? `${fmtKcal(tot.kcal)} eaten of ${fmtKcal(t.kcal)}` : '<a href="#food" data-action="food-targets">Set your daily targets</a>'}</div>
+    </div>
+    <div class="macros">
+      ${progressRow('Calories', tot.kcal, t?.kcal, 'kcal')}
+      ${MACROS.map(([id, l]) => progressRow(l, tot[id], t?.[id], 'g')).join('')}
+    </div>
+    <div class="row" style="align-self:flex-start">
+      <button class="btn sm" data-action="food-targets">🎯 ${t ? 'Recalculate' : 'Set targets'}</button>
+      ${t ? '<button class="btn sm ghost" data-action="food-targets-manual">Edit</button>' : ''}
+    </div>
+  </div>
+
+  <div class="grid cols-2" style="margin-top:16px;align-items:start">
+    <div class="stack">
+      ${MEALS.map(([id, label, icon]) => {
+        const es = entries.filter(e => e.meal === id);
+        const mt = es.reduce((s, e) => s + e.kcal, 0);
+        return `<div class="card">
+          <div class="card-head"><h2>${icon} ${label}</h2>
+            <div class="row"><span class="small muted num">${es.length ? fmtKcal(mt) + ' kcal' : ''}</span>
+              ${es.length ? `<button class="icon-btn" title="Save as a meal for quick re-use" data-action="food-save-meal" data-id="${id}">☆</button>` : ''}
+              <button class="btn sm" data-action="food-add" data-id="${id}">+ Add</button></div></div>
+          ${es.length ? es.map(e => `<div class="entry-row">
+              <div class="er-main"><span>${esc(e.name)}</span><span class="small muted num">${r1(e.grams)} g · P ${r1(e.protein)} · C ${r1(e.carbs)} · F ${r1(e.fat)}</span></div>
+              <span class="num">${fmtKcal(e.kcal)}</span>
+              <button class="icon-btn" title="Change amount" data-action="food-edit" data-id="${e.id}">✎</button>
+              <button class="icon-btn" title="Remove" data-action="food-del" data-id="${e.id}">✕</button>
+            </div>`).join('') : '<p class="muted small" style="margin:0">Nothing logged.</p>'}
+        </div>`;
+      }).join('')}
+      ${!entries.length && dayEntries(yest).length ? `<button class="btn" data-action="food-copy" data-date="${yest}">⧉ Copy everything from ${fmtDate(yest, { weekday: 'long' })}</button>` : ''}
+    </div>
+
+    <div class="stack">
+      <div class="card">
+        <div class="card-head"><h2>Last 7 days</h2><span class="small muted">kcal${t ? ` · target ${fmtKcal(t.kcal)}` : ''}</span></div>
+        ${columnChart(days7.map(d => { const v = dayTotals(d).kcal; return { name: parseKey(d).toLocaleDateString(undefined, { weekday: 'narrow' }), value: v || null, label: true, title: `${fmtDate(d, { weekday: 'short', month: 'short', day: 'numeric' })}: ${fmtKcal(v)} kcal` }; }),
+          { max: Math.max(t?.kcal * 1.25 || 0, ...days7.map(d => dayTotals(d).kcal), 1000), fmt: v => fmtKcal(v) })}
+        ${(() => {
+          const logged = days7.filter(d => dayTotals(d).kcal > 0);
+          if (!logged.length) return '';
+          const a = avg(logged.map(d => dayTotals(d).kcal)), ap = avg(logged.map(d => dayTotals(d).protein));
+          return `<p class="small muted" style="margin:8px 0 0">Average on ${logged.length} logged day${logged.length > 1 ? 's' : ''}: <b>${fmtKcal(a)} kcal</b>, ${Math.round(ap)} g protein.</p>`;
+        })()}
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>Weight</h2>${wk.length >= 2 ? (() => { const d = n.weight[wk.at(-1)] - n.weight[wk[0]]; return `<span class="small ${d <= 0 ? 'up' : 'muted'}">${d > 0 ? '+' : ''}${r1(d)} kg since ${fmtDate(wk[0])}</span>`; })() : ''}</div>
+        <form id="weight-form" class="row" style="flex-wrap:nowrap">
+          <input name="kg" type="number" step="0.1" min="20" max="400" placeholder="kg" value="${wToday ?? ''}" style="width:110px">
+          <button class="btn" type="submit">${wToday != null ? 'Update' : 'Log'} ${k === today ? 'today' : fmtDate(k)}</button>
+        </form>
+        <div style="margin-top:12px">${wk60.length >= 2 ? (() => {
+          const vals = wk60.map(d => n.weight[d]);
+          const lo = Math.floor(Math.min(...vals) - 1), hi = Math.ceil(Math.max(...vals) + 1);
+          return lineChart([{ name: 'Weight', color: 'var(--accent)', values: vals }], wk60.map(d => fmtDate(d)), { min: lo, max: hi, ticks: 4 });
+        })() : '<p class="small muted" style="margin:0">Log your weight a few times a week (same time of day) to see the trend.</p>'}</div>
+      </div>
+    </div>
+  </div>`;
+};
+views.food.after = () => {
+  $('#weight-form')?.addEventListener('submit', e => {
+    e.preventDefault();
+    const v = num(new FormData(e.target).get('kg'));
+    if (!v || v < 20 || v > 400) { toast('Enter your weight in kg'); return; }
+    nut().weight[foodDate] = r1(v);
+    commit(); toast('Weight saved ✓');
+  });
+};
+
+Object.assign(actions, {
+  'food-day': d => { foodDate = d.date > dkey() ? dkey() : d.date; render(); },
+  'food-add': d => openAddFood(foodDate, d.id),
+  'food-targets': (d, el, e) => { e.preventDefault(); targetsForm(); },
+  'food-targets-manual': () => targetsManual(),
+  'food-del': d => { const l = nut().log[foodDate]; nut().log[foodDate] = l.filter(x => x.id !== d.id); commit(); },
+  'food-edit': d => {
+    const e = dayEntries(foodDate).find(x => x.id === d.id);
+    openForm({
+      title: `Change amount: ${e.name}`,
+      fields: [{ name: 'grams', label: 'Amount (g)', type: 'number', value: e.grams },
+        { name: 'meal', label: 'Meal', type: 'select', options: MEALS.map(([id, l]) => ({ value: id, label: l, selected: id === e.meal })) }],
+      onSubmit: v => {
+        const g = num(v.grams);
+        if (!g || g <= 0) return 'Enter an amount';
+        const k = g / e.grams;
+        Object.assign(e, { grams: g, meal: v.meal, kcal: Math.round(e.kcal * k), protein: r1(e.protein * k), carbs: r1(e.carbs * k), fat: r1(e.fat * k) });
+        commit();
+      },
+    });
+  },
+  'food-copy': d => {
+    dayEntries(d.date).forEach(e => (nut().log[foodDate] ||= []).push({ ...e, id: uid() }));
+    commit(); toast('Copied ✓');
+  },
+  'food-save-meal': d => {
+    const items = dayEntries(foodDate).filter(e => e.meal === d.id);
+    openForm({
+      title: 'Save as a meal',
+      fields: [{ name: 'name', label: 'Name', value: '', placeholder: `e.g. My usual ${mealName(d.id).toLowerCase()}`, required: true }],
+      onSubmit: v => {
+        if (!v.name) return 'Give the meal a name';
+        nut().meals.push({ id: uid(), name: v.name, items: items.map(({ name, grams, kcal, protein, carbs, fat }) => ({ name, grams, kcal, protein, carbs, fat })) });
+        commit(); toast('Saved. Find it under My foods when adding food.');
+      },
+    });
+  },
+});
+
+/* ---------- Dashboard card ---------- */
+function foodDashCard() {
+  const n = nut(), t = n.targets, tot = dayTotals(dkey());
+  if (!t && !Object.keys(n.log).length) return `<div class="card"><div class="card-head"><h2>Food today</h2><a href="#food" class="small">Open</a></div>
+    <div class="empty" style="padding:12px">Track calories and macros.<br><a class="btn sm" href="#food" style="margin-top:8px;display:inline-block;text-decoration:none">Set up food tracking</a></div></div>`;
+  return `<div class="card"><div class="card-head"><h2>Food today</h2><a href="#food" class="small">Log food</a></div>
+    <div class="macros">${progressRow('Calories', tot.kcal, t?.kcal, 'kcal')}${MACROS.map(([id, l]) => progressRow(l, tot[id], t?.[id], 'g')).join('')}</div></div>`;
+}
+
+/* ---------- Insights & coach hooks ---------- */
+function nutritionFindings(days, add) {
+  const n = nut(), t = n.targets;
+  const logged = days.filter(d => dayTotals(d).kcal > 0);
+  if (t && logged.length >= 5) {
+    const a = avg(logged.map(d => dayTotals(d).kcal)), diff = a - t.kcal;
+    if (Math.abs(diff) > t.kcal * 0.1) add(diff > 0 ? 'warn' : 'info', '🍽', `On days you log food you average <b>${fmtKcal(a)} kcal</b>, ${fmtKcal(Math.abs(diff))} ${diff > 0 ? 'above' : 'below'} your ${fmtKcal(t.kcal)} target.`, 3);
+    else add('good', '🍽', `Your calories are on target: ${fmtKcal(a)} kcal on average vs ${fmtKcal(t.kcal)}.`, 2);
+    const hit = logged.filter(d => dayTotals(d).protein >= t.protein * 0.9);
+    if (hit.length / logged.length < 0.5) add('warn', '🥚', `You reach your protein target (${t.protein} g) on only ${hit.length} of ${logged.length} logged days.`, 3);
+    const moodHit = hit.map(d => state.journal[d]?.mood).filter(Boolean), moodMiss = logged.filter(d => !hit.includes(d)).map(d => state.journal[d]?.mood).filter(Boolean);
+    if (moodHit.length >= 3 && moodMiss.length >= 3) {
+      const dm = avg(moodHit) - avg(moodMiss);
+      if (Math.abs(dm) >= 0.3) add(dm > 0 ? 'good' : 'info', '💪', `Your mood averages ${round(avg(moodHit))} on days you hit your protein target vs ${round(avg(moodMiss))} on days you don’t.`, 3);
+    }
+  }
+  const ws = Object.keys(n.weight).filter(d => d >= days[0]).sort();
+  if (ws.length >= 2 && daysBetween(ws[0], ws.at(-1)) >= 7) {
+    const d = n.weight[ws.at(-1)] - n.weight[ws[0]];
+    const weeks = daysBetween(ws[0], ws.at(-1)) / 7;
+    add('info', '⚖', `Your weight went from ${n.weight[ws[0]]} to ${n.weight[ws.at(-1)]} kg (${d > 0 ? '+' : ''}${r1(d)} kg, about ${r1(d / weeks)} kg per week).`, 2);
+  }
+}
+function nutritionSnapshot() {
+  const n = nut(), t = n.targets, L = ['', '## Nutrition'];
+  if (n.profile) L.push(`Profile: ${n.profile.sex === 'f' ? 'female' : 'male'}, ${n.profile.age} y, ${n.profile.height} cm, goal: ${n.profile.goal} weight.`);
+  L.push(t ? `Daily targets: ${t.kcal} kcal, protein ${t.protein} g, carbs ${t.carbs} g, fat ${t.fat} g.` : 'No calorie targets set.');
+  const days = lastNDays(14).filter(d => dayTotals(d).kcal > 0);
+  if (days.length) {
+    L.push('Logged days (date: kcal / protein / carbs / fat g): ' + days.map(d => { const x = dayTotals(d); return `${d.slice(5)}: ${Math.round(x.kcal)}/${Math.round(x.protein)}/${Math.round(x.carbs)}/${Math.round(x.fat)}`; }).join('; '));
+    const last = days.at(-1);
+    L.push(`Foods on ${last}: ` + dayEntries(last).map(e => `${e.name} ${Math.round(e.grams)} g`).join(', '));
+  } else L.push('No food logged in the last 14 days.');
+  const ws = Object.keys(n.weight).sort().slice(-10);
+  if (ws.length) L.push('Weight (kg): ' + ws.map(d => `${d}: ${n.weight[d]}`).join('; '));
+  return L;
+}

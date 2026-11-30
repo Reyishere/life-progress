@@ -1,0 +1,1249 @@
+'use strict';
+
+/* ---------- Helpers ---------- */
+const $ = (sel, el = document) => el.querySelector(sel);
+const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+const pad = n => String(n).padStart(2, '0');
+const dkey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parseKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const daysBetween = (a, b) => Math.round((parseKey(b) - parseKey(a)) / 86400000);
+const fmtDate = (k, opts = { month: 'short', day: 'numeric' }) => parseKey(k).toLocaleDateString(undefined, opts);
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
+const round = (v, d = 1) => Math.round(v * 10 ** d) / 10 ** d;
+const lastNDays = n => Array.from({ length: n }, (_, i) => dkey(addDays(new Date(), i - n + 1)));
+
+const MOODS = [
+  { v: 1, e: '😞', l: 'Awful' },
+  { v: 2, e: '😕', l: 'Bad' },
+  { v: 3, e: '😐', l: 'Okay' },
+  { v: 4, e: '🙂', l: 'Good' },
+  { v: 5, e: '😄', l: 'Great' },
+];
+const PALETTE = ['#22c55e', '#3b82f6', '#eab308', '#ec4899', '#8b5cf6', '#14b8a6', '#f97316', '#ef4444', '#06b6d4', '#84cc16'];
+
+/* ---------- State ---------- */
+const STORE = 'lifeprogress.v1';
+const DEFAULT_AREAS = [
+  { id: 'health', name: 'Health', color: '#22c55e' },
+  { id: 'career', name: 'Career', color: '#3b82f6' },
+  { id: 'finance', name: 'Finance', color: '#eab308' },
+  { id: 'relationships', name: 'Relationships', color: '#ec4899' },
+  { id: 'learning', name: 'Learning', color: '#8b5cf6' },
+  { id: 'mind', name: 'Mind & Fun', color: '#14b8a6' },
+];
+const fresh = () => ({ version: 1, areas: DEFAULT_AREAS.map(a => ({ ...a })), ratings: [], goals: [], habits: [], journal: {}, reviews: {} });
+
+function normalize(s) {
+  const f = fresh();
+  return {
+    version: 1,
+    areas: Array.isArray(s.areas) ? s.areas : f.areas,
+    ratings: Array.isArray(s.ratings) ? s.ratings : [],
+    goals: Array.isArray(s.goals) ? s.goals : [],
+    habits: Array.isArray(s.habits) ? s.habits : [],
+    journal: s.journal && typeof s.journal === 'object' ? s.journal : {},
+    reviews: s.reviews && typeof s.reviews === 'object' ? s.reviews : {},
+    coach: s.coach && Array.isArray(s.coach.messages) ? s.coach : { messages: [], snapshot: '', started: '' },
+    nutrition: {
+      profile: null, targets: null, foods: [], meals: [], log: {}, weight: {},
+      ...(s.nutrition && typeof s.nutrition === 'object' ? s.nutrition : {}),
+    },
+  };
+}
+function load() {
+  try {
+    const raw = localStorage.getItem(STORE);
+    if (raw) return normalize(JSON.parse(raw));
+  } catch (e) { console.warn('Load failed', e); }
+  return fresh();
+}
+let state = load();
+function save() {
+  try { localStorage.setItem(STORE, JSON.stringify(state)); }
+  catch (e) { toast('Could not save: ' + e.message); }
+}
+function commit() { save(); render(); }
+
+const areaOf = id => state.areas.find(a => a.id === id) || { id: '', name: 'General', color: '#94a3b8' };
+const areaChip = id => { const a = areaOf(id); return `<span class="chip"><i class="dot" style="background:${esc(a.color)}"></i>${esc(a.name)}</span>`; };
+const areaOptions = (sel, withNone = true) => [
+  ...(withNone ? [{ value: '', label: 'General' }] : []),
+  ...state.areas.map(a => ({ value: a.id, label: a.name })),
+].map(o => ({ ...o, selected: o.value === sel }));
+
+/* ---------- Domain logic ---------- */
+function goalPct(g) {
+  const s = num(g.start) ?? 0, t = num(g.target) ?? 0, c = num(g.current) ?? s;
+  if (t === s) return c === t ? 1 : 0;
+  return clamp((c - s) / (t - s), 0, 1);
+}
+function streak(checks) {
+  let d = new Date();
+  if (!checks[dkey(d)]) d = addDays(d, -1);
+  let n = 0;
+  while (checks[dkey(d)]) { n++; d = addDays(d, -1); }
+  return n;
+}
+function bestStreak(checks) {
+  const keys = Object.keys(checks).filter(k => checks[k]).sort();
+  let best = 0, cur = 0, prev = null;
+  for (const k of keys) {
+    cur = prev && daysBetween(prev, k) === 1 ? cur + 1 : 1;
+    best = Math.max(best, cur); prev = k;
+  }
+  return best;
+}
+function rate30(h) {
+  const days = lastNDays(30).filter(k => k >= (h.created || '0000'));
+  if (!days.length) return 0;
+  return days.filter(k => h.checks[k]).length / days.length;
+}
+const journalHas = k => { const j = state.journal[k]; return j && (j.mood || (j.text || '').trim()); };
+function journalStreak() {
+  let d = new Date();
+  if (!journalHas(dkey(d))) d = addDays(d, -1);
+  let n = 0;
+  while (journalHas(dkey(d))) { n++; d = addDays(d, -1); }
+  return n;
+}
+// Weeks start on Monday; a week is identified by its Monday's date key.
+const weekStart = (d = new Date()) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return dkey(x); };
+const weekDays = wk => Array.from({ length: 7 }, (_, i) => dkey(addDays(parseKey(wk), i)));
+const reviewHas = wk => { const r = state.reviews[wk]; return r && (r.rating || ['wins', 'challenges', 'lessons', 'focus'].some(f => (r[f] || '').trim())); };
+const sortedRatings = () => [...state.ratings].sort((a, b) => a.date.localeCompare(b.date));
+function lifeScore(r) {
+  if (!r) return null;
+  const vals = state.areas.map(a => r.scores[a.id]).filter(v => v != null);
+  return vals.length ? vals.reduce((x, y) => x + y, 0) / vals.length : null;
+}
+
+/* ---------- UI primitives ---------- */
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
+}
+
+function fieldHtml(f) {
+  const id = 'f_' + f.name;
+  const req = f.required ? 'required' : '';
+  let input;
+  if (f.type === 'select') {
+    input = `<select id="${id}" name="${f.name}">${f.options.map(o => `<option value="${esc(o.value)}" ${o.selected || o.value === f.value ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`;
+  } else if (f.type === 'textarea') {
+    input = `<textarea id="${id}" name="${f.name}" rows="3" placeholder="${esc(f.placeholder || '')}">${esc(f.value)}</textarea>`;
+  } else {
+    input = `<input id="${id}" name="${f.name}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}" ${f.type === 'number' ? 'step="any"' : ''} placeholder="${esc(f.placeholder || '')}" ${req}>`;
+  }
+  return `<label class="field" for="${id}"><span>${esc(f.label)}</span>${input}</label>`;
+}
+
+function openForm({ title, fields, submit = 'Save', onSubmit }) {
+  const dlg = $('#modal');
+  const body = fields.map(f => Array.isArray(f) ? `<div class="field-row">${f.map(fieldHtml).join('')}</div>` : fieldHtml(f)).join('');
+  dlg.innerHTML = `<form class="form" novalidate>
+    <h2>${esc(title)}</h2>
+    ${body}
+    <div class="form-actions">
+      <button type="button" class="btn ghost" data-close>Cancel</button>
+      <button type="submit" class="btn primary">${esc(submit)}</button>
+    </div>
+  </form>`;
+  const form = $('form', dlg);
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const values = {};
+    for (const [k, v] of fd.entries()) values[k] = typeof v === 'string' ? v.trim() : v;
+    const err = onSubmit(values);
+    if (err) { toast(err); return; }
+    dlg.close();
+  });
+  $('[data-close]', dlg).addEventListener('click', () => dlg.close());
+  dlg.showModal();
+  const first = $('input:not([type=hidden]),select,textarea', dlg);
+  if (first) { first.focus(); if (first.select && first.type !== 'date') first.select(); }
+}
+
+/* ---------- Charts (inline SVG) ---------- */
+function radarChart(areas, series) {
+  const n = areas.length;
+  if (n < 3) return '<p class="muted small">Add at least 3 life areas to see the wheel.</p>';
+  const size = 300, c = size / 2, r = 100;
+  const pt = (i, v) => {
+    const a = -Math.PI / 2 + (i * 2 * Math.PI) / n;
+    return [c + Math.cos(a) * r * v / 10, c + Math.sin(a) * r * v / 10];
+  };
+  const poly = vals => areas.map((a, i) => pt(i, vals(a)).map(x => x.toFixed(1)).join(',')).join(' ');
+  let g = '';
+  for (let lv = 2; lv <= 10; lv += 2) g += `<polygon class="grid" points="${poly(() => lv)}"/>`;
+  areas.forEach((a, i) => {
+    const [x, y] = pt(i, 10);
+    g += `<line class="grid" x1="${c}" y1="${c}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}"/>`;
+    const [lx, ly] = pt(i, 12.6);
+    g += `<text class="lbl" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" dominant-baseline="middle">${esc(a.name)}</text>`;
+  });
+  series.forEach(s => {
+    g += `<polygon points="${poly(a => s.scores[a.id] || 0)}" fill="${s.color}" fill-opacity="${s.fill}" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" ${s.dash ? 'stroke-dasharray="4 4"' : ''}/>`;
+  });
+  return `<svg class="chart radar" viewBox="-20 0 ${size + 40} ${size}" role="img" aria-label="Wheel of life">${g}</svg>`;
+}
+
+function lineChart(series, labels, { min, max, ticks = 4, h = 170, w = 460 }) {
+  const n = labels.length;
+  const pl = 30, pr = 12, pt = 10, pb = 24;
+  const X = i => pl + ((w - pl - pr) * i) / Math.max(1, n - 1);
+  const Y = v => pt + (h - pt - pb) * (1 - (v - min) / (max - min));
+  let g = '';
+  for (let i = 0; i <= ticks; i++) {
+    const v = min + ((max - min) * i) / ticks;
+    g += `<line class="grid" x1="${pl}" x2="${w - pr}" y1="${Y(v)}" y2="${Y(v)}"/>`;
+    g += `<text class="axis" x="${pl - 8}" y="${Y(v)}" text-anchor="end" dominant-baseline="middle">${round(v)}</text>`;
+  }
+  if (n) {
+    g += `<text class="axis" x="${X(0)}" y="${h - 4}">${esc(labels[0])}</text>`;
+    if (n > 1) g += `<text class="axis" x="${X(n - 1)}" y="${h - 4}" text-anchor="end">${esc(labels[n - 1])}</text>`;
+  }
+  for (const s of series) {
+    let d = '', pen = false;
+    s.values.forEach((v, i) => {
+      if (v == null) { pen = false; return; }
+      d += `${pen ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(v).toFixed(1)} `;
+      pen = true;
+    });
+    if (d) g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    s.values.forEach((v, i) => {
+      if (v != null) g += `<circle cx="${X(i).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="3.5" fill="${s.color}"><title>${esc(s.name)} · ${esc(labels[i])}: ${v}</title></circle>`;
+    });
+  }
+  return `<svg class="chart" viewBox="0 0 ${w} ${h}" role="img">${g}</svg>`;
+}
+
+/* ---------- Views ---------- */
+const views = {};
+
+views.dashboard = () => {
+  const today = dkey();
+  const hour = new Date().getHours();
+  const greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const ratings = sortedRatings();
+  const latest = ratings.at(-1), prev = ratings.at(-2);
+  const score = lifeScore(latest), prevScore = lifeScore(prev);
+  const active = state.goals.filter(g => !g.done);
+  const avgGoal = active.length ? active.reduce((s, g) => s + goalPct(g), 0) / active.length : null;
+  const doneToday = state.habits.filter(h => h.checks[today]).length;
+  const jStreak = journalStreak();
+  const todayMood = state.journal[today]?.mood;
+
+  const delta = score != null && prevScore != null ? score - prevScore : null;
+  const deltaHtml = delta == null ? (latest ? `as of ${fmtDate(latest.date)}` : '') :
+    `<span class="${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '▲' : '▼'} ${Math.abs(round(delta))}</span> vs previous`;
+
+  const upcoming = [...active].sort((a, b) => (a.deadline || '9999').localeCompare(b.deadline || '9999')).slice(0, 5);
+  const days = lastNDays(30);
+  const moodVals = days.map(k => state.journal[k]?.mood ?? null);
+
+  // Nudge for the weekly review: Fri–Sun for this week, Monday for last week
+  const dow = new Date().getDay(), thisWk = weekStart(), lastWk = dkey(addDays(parseKey(thisWk), -7));
+  const nudgeWk = [5, 6, 0].includes(dow) && !reviewHas(thisWk) ? thisWk : dow === 1 && !reviewHas(lastWk) ? lastWk : null;
+  const nudge = nudgeWk ? `<div class="callout row" style="margin-bottom:16px">
+      <span>🗓 <b>Time for your weekly review.</b> <span class="muted">Take 10 minutes to look back at ${nudgeWk === thisWk ? 'this' : 'last'} week.</span></span>
+      <span class="spacer"></span><button class="btn sm primary" data-action="review-week" data-date="${nudgeWk}">Start review</button></div>` : '';
+
+  return `
+  <div class="page-head">
+    <div><h1>${greet} 👋</h1><p>${new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</p></div>
+  </div>
+  ${nudge}
+
+  <div class="grid stats">
+    <div class="card stat"><div class="label">Life score</div><div class="value">${score != null ? round(score) : '–'}<span class="muted small"> / 10</span></div><div class="sub">${deltaHtml || '<a href="#areas">Do your first check-in</a>'}</div></div>
+    <div class="card stat"><div class="label">Goal progress</div><div class="value">${avgGoal != null ? Math.round(avgGoal * 100) + '%' : '–'}</div><div class="sub">${active.length} active · ${state.goals.length - active.length} achieved</div></div>
+    <div class="card stat"><div class="label">Habits today</div><div class="value">${doneToday}<span class="muted small"> / ${state.habits.length}</span></div><div class="sub">${state.habits.length ? Math.round(doneToday / state.habits.length * 100) + '% done' : '<a href="#habits">Add a habit</a>'}</div></div>
+    <div class="card stat"><div class="label">Journal streak</div><div class="value">${jStreak}<span class="muted small"> ${jStreak === 1 ? 'day' : 'days'}</span></div><div class="sub">${journalHas(today) ? 'Logged today ✓' : '<a href="#journal">Write today’s entry</a>'}</div></div>
+  </div>
+
+  ${(() => {
+    const top = analyze(90).findings.slice(0, 3);
+    return top.length ? `<div class="card" style="margin-bottom:16px">
+      <div class="card-head"><h2>Insights</h2><a href="#insights" class="small">See all analysis</a></div>
+      <ul class="findings">${top.map(f => `<li class="tone-${f.tone}"><span class="f-icon">${f.icon}</span><span>${f.text}</span></li>`).join('')}</ul>
+    </div>` : '';
+  })()}
+
+  <div class="grid cols-2">
+    <div class="card">
+      <div class="card-head"><h2>Today’s habits</h2><a href="#habits" class="small">Manage</a></div>
+      ${state.habits.length ? `<div class="stack" style="gap:6px">${state.habits.map(h => `
+        <button class="check-item ${h.checks[today] ? 'on' : ''}" data-action="toggle-habit" data-id="${h.id}" data-date="${today}">
+          <span class="check-box">${h.checks[today] ? '✓' : ''}</span>
+          <span class="check-label">${esc(h.name)}</span><span class="spacer"></span>
+          <span class="muted small">🔥 ${streak(h.checks)}</span>
+        </button>`).join('')}</div>` : `<div class="empty">No habits yet.<br><button class="btn sm" data-action="add-habit" style="margin-top:8px">+ Add habit</button></div>`}
+    </div>
+
+    ${typeof foodDashCard === 'function' ? foodDashCard() : ''}
+
+    <div class="card">
+      <div class="card-head"><h2>How are you today?</h2><a href="#journal" class="small">Journal</a></div>
+      <div class="moods">${MOODS.map(m => `<button class="mood ${todayMood === m.v ? 'on' : ''}" title="${m.l}" data-action="quick-mood" data-mood="${m.v}">${m.e}</button>`).join('')}</div>
+      <div style="margin-top:14px">${moodVals.some(v => v != null)
+        ? lineChart([{ name: 'Mood', color: 'var(--accent)', values: moodVals }], days.map(k => fmtDate(k)), { min: 1, max: 5 })
+        : '<p class="muted small">Your 30-day mood trend will appear here.</p>'}</div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Goals in focus</h2><a href="#goals" class="small">All goals</a></div>
+      ${upcoming.length ? `<div class="stack">${upcoming.map(goalMini).join('')}</div>` : `<div class="empty">No active goals.<br><button class="btn sm" data-action="add-goal" style="margin-top:8px">+ Add goal</button></div>`}
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Wheel of life</h2><a href="#areas" class="small">Check in</a></div>
+      ${latest ? radarChart(state.areas, [
+        ...(prev ? [{ scores: prev.scores, color: 'var(--muted)', fill: 0, dash: true }] : []),
+        { scores: latest.scores, color: 'var(--accent)', fill: 0.18 },
+      ]) : `<div class="empty">Rate each area of your life from 1–10 to see your balance.<br><a class="btn sm" href="#areas" style="margin-top:8px;display:inline-block;text-decoration:none">Start check-in</a></div>`}
+    </div>
+  </div>`;
+};
+
+function deadlineText(g) {
+  if (!g.deadline) return '';
+  const d = daysBetween(dkey(), g.deadline);
+  if (g.done) return `due ${fmtDate(g.deadline)}`;
+  if (d < 0) return `<span class="overdue">${-d}d overdue</span>`;
+  if (d === 0) return '<span class="overdue">due today</span>';
+  return `${d}d left`;
+}
+function goalNumbers(g) {
+  const u = g.unit ? ' ' + esc(g.unit) : '';
+  return `${round(num(g.current) ?? 0, 2)} / ${round(num(g.target) ?? 0, 2)}${u}`;
+}
+function goalMini(g) {
+  const p = goalPct(g), a = areaOf(g.areaId);
+  return `<div>
+    <div class="row"><span class="goal-title">${esc(g.title)}</span><span class="spacer"></span><span class="small muted">${Math.round(p * 100)}%</span></div>
+    <div class="bar" style="margin-top:6px"><i style="width:${p * 100}%;background:${esc(a.color)}"></i></div>
+    <div class="goal-meta"><span>${goalNumbers(g)}</span><span>${deadlineText(g)}</span></div>
+  </div>`;
+}
+
+let goalFilter = 'all';
+views.goals = () => {
+  const match = g => goalFilter === 'all' || g.areaId === goalFilter;
+  const active = state.goals.filter(g => !g.done && match(g));
+  const done = state.goals.filter(g => g.done && match(g));
+  const card = g => {
+    const p = goalPct(g), a = areaOf(g.areaId);
+    const log = [...(g.log || [])].reverse();
+    return `<div class="card goal ${g.done ? 'done' : ''}">
+      <div class="row">
+        ${areaChip(g.areaId)}<span class="spacer"></span>
+        <button class="icon-btn" title="Edit" data-action="edit-goal" data-id="${g.id}">✎</button>
+        <button class="icon-btn" title="Delete" data-action="del-goal" data-id="${g.id}">🗑</button>
+      </div>
+      <div class="goal-title" style="margin:10px 0 2px;font-size:1.05rem">${esc(g.title)}</div>
+      ${g.why ? `<div class="small muted">${esc(g.why)}</div>` : ''}
+      <div class="row" style="margin-top:12px"><div class="bar" style="flex:1"><i style="width:${p * 100}%;background:${esc(a.color)}"></i></div><b class="small">${Math.round(p * 100)}%</b></div>
+      <div class="goal-meta"><span>${goalNumbers(g)}</span><span>${deadlineText(g)}</span></div>
+      <div class="row" style="margin-top:12px">
+        ${g.done ? `<button class="btn sm" data-action="toggle-goal" data-id="${g.id}">↺ Reopen</button>`
+          : `<button class="btn sm primary" data-action="log-goal" data-id="${g.id}">+ Update progress</button>
+             <button class="btn sm" data-action="toggle-goal" data-id="${g.id}">✓ Mark achieved</button>`}
+      </div>
+      ${log.length ? `<details><summary>History (${log.length})</summary><ul class="log">${log.slice(0, 20).map(l => `<li><span class="muted">${fmtDate(l.date)}</span><b>${round(l.value, 2)}</b><span>${esc(l.note || '')}</span></li>`).join('')}</ul></details>` : ''}
+    </div>`;
+  };
+  return `
+  <div class="page-head">
+    <div><h1>Goals</h1><p>Set measurable targets and log your progress toward them.</p></div>
+    <button class="btn primary" data-action="add-goal">+ New goal</button>
+  </div>
+  <div class="tabs">
+    <button class="tab ${goalFilter === 'all' ? 'active' : ''}" data-action="goal-filter" data-id="all">All</button>
+    ${state.areas.map(a => `<button class="tab ${goalFilter === a.id ? 'active' : ''}" data-action="goal-filter" data-id="${a.id}">${esc(a.name)}</button>`).join('')}
+    <button class="tab ${goalFilter === '' ? 'active' : ''}" data-action="goal-filter" data-id="">General</button>
+  </div>
+  ${active.length ? `<div class="grid cols-2">${active.map(card).join('')}</div>` : `<div class="card empty">No active goals here yet. Try something like “Run 100 km this month” or “Save €5,000”.</div>`}
+  ${done.length ? `<div class="section-title">Achieved 🎉 (${done.length})</div><div class="grid cols-2">${done.map(card).join('')}</div>` : ''}`;
+};
+
+views.habits = () => {
+  const today = dkey();
+  const days = lastNDays(14);
+  const head = `<div class="days">${days.map(k => `<span class="day-head">${parseKey(k).toLocaleDateString(undefined, { weekday: 'narrow' })}<br>${parseKey(k).getDate()}</span>`).join('')}</div>`;
+  return `
+  <div class="page-head">
+    <div><h1>Habits</h1><p>Small daily actions compound. Tap a square to check off a day.</p></div>
+    <button class="btn primary" data-action="add-habit">+ New habit</button>
+  </div>
+  ${state.habits.length ? `<div class="card">
+    <div class="habit-row" style="padding-top:0"><span class="muted small">Habit</span>${head}<span class="muted small streak">Streak</span></div>
+    ${state.habits.map(h => {
+      const a = areaOf(h.areaId);
+      return `<div class="habit-row">
+        <div>
+          <div class="row"><b>${esc(h.name)}</b>
+            <button class="icon-btn" title="Edit" data-action="edit-habit" data-id="${h.id}">✎</button>
+            <button class="icon-btn" title="Delete" data-action="del-habit" data-id="${h.id}">🗑</button></div>
+          <div class="row small muted" style="margin-top:2px">${areaChip(h.areaId)} ${Math.round(rate30(h) * 100)}% last 30d · best ${bestStreak(h.checks)}</div>
+        </div>
+        <div class="days">${days.map(k => `<button class="day ${h.checks[k] ? 'on' : ''} ${k === today ? 'today' : ''}" style="${h.checks[k] ? `background:${esc(a.color)}` : ''}" title="${fmtDate(k, { weekday: 'short', month: 'short', day: 'numeric' })}" data-action="toggle-habit" data-id="${h.id}" data-date="${k}">${h.checks[k] ? '✓' : ''}</button>`).join('')}</div>
+        <div class="streak">🔥 <b>${streak(h.checks)}</b> ${streak(h.checks) === 1 ? 'day' : 'days'}</div>
+      </div>`;
+    }).join('')}
+  </div>` : `<div class="card empty">No habits yet. Ideas: “Drink 2L water”, “Read 20 pages”, “Walk 8k steps”, “No phone after 22:00”.</div>`}`;
+};
+
+let journalDate = dkey();
+let journalQuery = '';
+views.journal = () => {
+  const e = state.journal[journalDate] || {};
+  const entries = Object.keys(state.journal).filter(journalHas).sort().reverse()
+    .filter(k => !journalQuery || (state.journal[k].text || '').toLowerCase().includes(journalQuery.toLowerCase()));
+  return `
+  <div class="page-head">
+    <div><h1>Journal</h1><p>A few lines a day. Track your mood and reflect on what moved you forward.</p></div>
+  </div>
+  <div class="grid cols-2" style="align-items:start">
+    <form class="card stack" id="journal-form">
+      <div class="row">
+        <h2>${journalDate === dkey() ? 'Today' : fmtDate(journalDate, { weekday: 'long', month: 'long', day: 'numeric' })}</h2><span class="spacer"></span>
+        <input type="date" id="j-date" value="${journalDate}" max="${dkey()}" style="width:auto">
+      </div>
+      <div class="moods">${MOODS.map(m => `<label><input type="radio" name="mood" value="${m.v}" ${e.mood === m.v ? 'checked' : ''}><span class="mood ${e.mood === m.v ? 'on' : ''}" title="${m.l}" style="display:grid;place-items:center">${m.e}</span></label>`).join('')}</div>
+      <label class="field"><span>What happened? What are you grateful for? What did you learn?</span>
+        <textarea name="text" rows="8" placeholder="Write freely…">${esc(e.text || '')}</textarea></label>
+      <div class="row"><button class="btn primary" type="submit">Save entry</button>
+        ${journalHas(journalDate) ? `<button type="button" class="btn ghost danger" data-action="del-entry">Delete</button>` : ''}</div>
+    </form>
+    <div class="card">
+      <div class="card-head"><h2>Past entries</h2></div>
+      <input type="search" id="j-search" placeholder="Search entries…" value="${esc(journalQuery)}" style="margin-bottom:8px">
+      ${entries.length ? entries.slice(0, 60).map(k => {
+        const j = state.journal[k], m = MOODS.find(x => x.v === j.mood);
+        return `<div class="entry"><div class="row"><a href="#journal" data-action="open-entry" data-date="${k}"><b>${fmtDate(k, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</b></a><span class="spacer"></span>${m ? `<span title="${m.l}">${m.e}</span>` : ''}</div>${j.text ? `<p class="small">${esc(j.text.length > 280 ? j.text.slice(0, 280) + '…' : j.text)}</p>` : ''}</div>`;
+      }).join('') : '<p class="muted small">No entries yet.</p>'}
+    </div>
+  </div>`;
+};
+views.journal.after = () => {
+  const form = $('#journal-form');
+  form.addEventListener('change', e => {
+    if (e.target.name === 'mood') $$('.mood', form).forEach(el => el.classList.toggle('on', el.previousElementSibling.checked));
+  });
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const mood = num(fd.get('mood'));
+    const text = String(fd.get('text') || '').trim();
+    if (!mood && !text) { toast('Pick a mood or write something first'); return; }
+    state.journal[journalDate] = { mood, text, updated: Date.now() };
+    commit(); toast('Entry saved ✓');
+  });
+  $('#j-date').addEventListener('change', e => { if (e.target.value) { journalDate = e.target.value; render(); } });
+  $('#j-search').addEventListener('input', e => {
+    journalQuery = e.target.value;
+    const pos = e.target.selectionStart;
+    render();
+    const s = $('#j-search'); s.focus(); s.setSelectionRange(pos, pos);
+  });
+};
+
+views.areas = () => {
+  const ratings = sortedRatings();
+  const latest = ratings.at(-1);
+  const base = state.ratings.find(r => r.date === dkey()) || latest;
+  const hist = ratings.slice(-24);
+  return `
+  <div class="page-head">
+    <div><h1>Life Areas</h1><p>Rate each area of your life from 1 (struggling) to 10 (thriving). Check in weekly or monthly to see how your life is changing.</p></div>
+    <button class="btn" data-action="add-area">+ Add area</button>
+  </div>
+  <div class="grid cols-2" style="align-items:start">
+    <div class="card stack">
+      <div class="card-head" style="margin:0"><h2>${state.ratings.some(r => r.date === dkey()) ? 'Today’s check-in' : 'New check-in'}</h2>${latest ? `<span class="small muted">last: ${fmtDate(latest.date)}</span>` : ''}</div>
+      ${state.areas.map(a => {
+        const v = base?.scores[a.id] ?? 5;
+        return `<div class="slider-row">
+          <span class="row" style="flex-wrap:nowrap"><i class="dot" style="background:${esc(a.color)}"></i><span>${esc(a.name)}</span>
+          <button class="icon-btn small" title="Edit area" data-action="edit-area" data-id="${a.id}">✎</button></span>
+          <input type="range" min="1" max="10" step="1" value="${v}" data-area="${a.id}" aria-label="${esc(a.name)}">
+          <output>${v}</output>
+        </div>`;
+      }).join('')}
+      <label class="field"><span>Note (optional)</span><input id="rating-note" placeholder="What’s driving these scores?" value="${esc(state.ratings.find(r => r.date === dkey())?.note || '')}"></label>
+      <div><button class="btn primary" data-action="save-rating">Save check-in</button></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Balance</h2>${latest ? `<span class="small muted">Score ${round(lifeScore(latest))}/10</span>` : ''}</div>
+      ${latest ? radarChart(state.areas, [
+        ...(ratings.at(-2) ? [{ scores: ratings.at(-2).scores, color: 'var(--muted)', fill: 0, dash: true }] : []),
+        { scores: latest.scores, color: 'var(--accent)', fill: 0.18 },
+      ]) + (ratings.at(-2) ? `<div class="legend" style="justify-content:center;margin-top:8px"><span><i class="dot" style="background:var(--accent)"></i>${fmtDate(latest.date)}</span><span><i class="dot" style="background:var(--muted)"></i>${fmtDate(ratings.at(-2).date)}</span></div>` : '')
+        : '<p class="muted small">Save your first check-in to see your wheel of life.</p>'}
+    </div>
+  </div>
+  <div class="card" style="margin-top:16px">
+    <div class="card-head"><h2>Trend over time</h2></div>
+    ${hist.length >= 2 ? lineChart(
+      state.areas.map(a => ({ name: a.name, color: a.color, values: hist.map(r => r.scores[a.id] ?? null) })),
+      hist.map(r => fmtDate(r.date)), { min: 0, max: 10, ticks: 5, h: 260, w: 820 })
+      + `<div class="legend" style="margin-top:8px">${state.areas.map(a => `<span><i class="dot" style="background:${esc(a.color)}"></i>${esc(a.name)}</span>`).join('')}</div>`
+      : '<p class="muted small">After two or more check-ins you’ll see how each area changes over time.</p>'}
+    ${ratings.some(r => r.note) ? `<div class="section-title">Check-in notes</div>${[...ratings].reverse().filter(r => r.note).slice(0, 10).map(r => `<div class="small" style="padding:4px 0"><span class="muted">${fmtDate(r.date)}</span> — ${esc(r.note)}</div>`).join('')}` : ''}
+  </div>`;
+};
+views.areas.after = () => {
+  $$('input[type=range][data-area]').forEach(inp => inp.addEventListener('input', () => { inp.nextElementSibling.textContent = inp.value; }));
+};
+
+/* ---------- Insights (analysis) ---------- */
+let insightsPeriod = 90;
+const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+const dowIdx = k => (parseKey(k).getDay() + 6) % 7; // Monday = 0
+const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const DOW_LONG = ['Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays', 'Sundays'];
+const fmtNum = v => Math.abs(v) >= 100 ? String(Math.round(v)) : String(round(v, 1));
+const trunc = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
+const pct = v => v == null ? '–' : Math.round(v * 100) + '%';
+const habitExists = (h, k) => (h.created || '0000') <= k;
+
+function habitRateOn(k) {
+  const hs = state.habits.filter(h => habitExists(h, k));
+  return hs.length ? hs.filter(h => h.checks[k]).length / hs.length : null;
+}
+function habitRateIn(h, days) {
+  const d = days.filter(k => habitExists(h, k));
+  return d.length ? d.filter(k => h.checks[k]).length / d.length : null;
+}
+
+function goalForecast(g) {
+  const today = dkey();
+  const start = num(g.start) ?? 0, target = num(g.target) ?? 0, cur = num(g.current) ?? start;
+  const log = g.log || [];
+  const lastUpdate = log.length ? log.at(-1).date : g.created;
+  const sinceUpdate = lastUpdate ? daysBetween(lastUpdate, today) : null;
+  // Pace is measured from the value the goal had when it was created to now.
+  const baseDate = g.created || log[0]?.date || today;
+  const baseVal = num(g.initial) ?? (log.length ? start : cur);
+  const elapsed = daysBetween(baseDate, today);
+  const pace = elapsed > 0 ? (cur - baseVal) / elapsed : 0; // per day
+  const remaining = target - cur;
+  const daysLeft = g.deadline ? daysBetween(today, g.deadline) : null;
+  const need = daysLeft != null && daysLeft > 0 ? remaining / daysLeft : null; // per day
+  let status, eta = null;
+  if (goalPct(g) >= 1) status = 'reached';
+  else if (daysLeft != null && daysLeft < 0) status = 'overdue';
+  else if (elapsed < 3 || !log.length) status = 'early';
+  else if (pace === 0 || Math.sign(pace) !== Math.sign(remaining) || sinceUpdate >= 21) status = 'stalled';
+  else {
+    const dn = Math.ceil(remaining / pace);
+    if (dn > 3650) status = 'stalled';
+    else { eta = dkey(addDays(new Date(), dn)); status = !g.deadline ? 'pace' : eta <= g.deadline ? 'ontrack' : 'behind'; }
+  }
+  return { pace, need, eta, status, daysLeft, remaining, sinceUpdate };
+}
+const GOAL_STATUS = {
+  reached: { icon: '✓', label: 'Target reached', tone: 'good' },
+  ontrack: { icon: '✓', label: 'On track', tone: 'good' },
+  pace: { icon: '→', label: 'Progressing', tone: 'info' },
+  behind: { icon: '!', label: 'Behind', tone: 'warn' },
+  stalled: { icon: '■', label: 'Stalled', tone: 'warn' },
+  overdue: { icon: '!', label: 'Overdue', tone: 'bad' },
+  early: { icon: '…', label: 'Too early', tone: 'info' },
+};
+
+function analyze(N) {
+  const today = dkey();
+  const days = lastNDays(N);
+  const moodDays = days.filter(k => state.journal[k]?.mood);
+  const mood = k => state.journal[k]?.mood;
+
+  // 1. Habit ↔ mood: average mood on days a habit was done vs skipped
+  const moodHabit = state.habits.map(h => {
+    const ds = moodDays.filter(k => habitExists(h, k));
+    const on = ds.filter(k => h.checks[k]).map(mood), off = ds.filter(k => !h.checks[k]).map(mood);
+    if (on.length < 3 || off.length < 3) return null;
+    return { h, on: avg(on), off: avg(off), diff: avg(on) - avg(off), nOn: on.length, nOff: off.length };
+  }).filter(Boolean).sort((a, b) => b.diff - a.diff);
+
+  // 2. Weekday patterns
+  const weekday = DOW.map((_, i) => {
+    const ds = days.filter(k => dowIdx(k) === i);
+    const m = ds.map(mood).filter(Boolean);
+    const r = ds.map(habitRateOn).filter(v => v != null);
+    return { i, mood: m.length >= 2 ? avg(m) : null, nMood: m.length, habit: r.length ? avg(r) : null, nHabit: r.length };
+  });
+
+  // 3. Weekly habit completion trend
+  const weeks = [];
+  for (const k of days) {
+    const wk = weekStart(parseKey(k));
+    if (!weeks.length || weeks.at(-1).wk !== wk) weeks.push({ wk, rates: [], moods: [] });
+    const r = habitRateOn(k); if (r != null) weeks.at(-1).rates.push(r);
+    if (mood(k)) weeks.at(-1).moods.push(mood(k));
+  }
+  weeks.forEach(w => { w.rate = avg(w.rates); w.mood = avg(w.moods); });
+
+  // 4. Habits table
+  const last14 = lastNDays(14), prev14 = lastNDays(28).slice(0, 14);
+  const habits = state.habits.map(h => ({
+    h, rate: habitRateIn(h, days), recent: habitRateIn(h, last14), before: habitRateIn(h, prev14),
+    streak: streak(h.checks), best: bestStreak(h.checks),
+  }));
+
+  // 5. Goals
+  const goals = state.goals.filter(g => !g.done).map(g => ({ g, f: goalForecast(g) }));
+
+  // 6. Life areas: change between first and latest check-in in the period
+  const rs = sortedRatings().filter(r => r.date >= days[0]);
+  const areas = rs.length >= 2 ? state.areas.map(a => {
+    const first = rs.find(r => r.scores[a.id] != null)?.scores[a.id];
+    const last = [...rs].reverse().find(r => r.scores[a.id] != null)?.scores[a.id];
+    return first != null && last != null ? { a, first, last, diff: last - first } : null;
+  }).filter(Boolean) : [];
+  const latestRating = sortedRatings().at(-1);
+
+  // ---- Written findings ----
+  const F = [];
+  const add = (tone, icon, text, weight = 1) => F.push({ tone, icon, text, weight });
+
+  if (moodHabit.length) {
+    const best = moodHabit[0], worst = moodHabit.at(-1);
+    if (best.diff >= 0.3) add('good', '😊', `On days you do <b>${esc(best.h.name)}</b>, your mood averages <b>${round(best.on)}</b> vs <b>${round(best.off)}</b> when you skip it. That's your strongest mood booster.`, 5);
+    if (worst !== best && worst.diff <= -0.3) add('info', '🔍', `Your mood is lower on days you do <b>${esc(worst.h.name)}</b> (${round(worst.on)} vs ${round(worst.off)}). It may be worth asking why.`, 3);
+  } else if (state.habits.length && moodDays.length < 10) {
+    add('info', '📈', `Rate your mood on a few more days (${moodDays.length} so far in this period) to see which habits lift it.`, 1);
+  }
+
+  if (moodDays.length >= 10) {
+    const half = Math.floor(days.length / 2);
+    const a1 = avg(days.slice(0, half).map(mood).filter(Boolean)), a2 = avg(days.slice(half).map(mood).filter(Boolean));
+    if (a1 != null && a2 != null && Math.abs(a2 - a1) >= 0.3)
+      add(a2 > a1 ? 'good' : 'warn', a2 > a1 ? '↗' : '↘', `Your mood is trending <b>${a2 > a1 ? 'up' : 'down'}</b>: ${round(a1)} in the first half of this period vs ${round(a2)} recently.`, 4);
+    const wm = weekday.filter(w => w.mood != null);
+    if (wm.length >= 4) {
+      const hi = wm.reduce((a, b) => b.mood > a.mood ? b : a), lo = wm.reduce((a, b) => b.mood < a.mood ? b : a);
+      if (hi.mood - lo.mood >= 0.5) add('info', '📅', `<b>${DOW_LONG[hi.i]}</b> are your best days (mood ${round(hi.mood)}); <b>${DOW_LONG[lo.i]}</b> are the toughest (${round(lo.mood)}).`, 3);
+    }
+  }
+
+  const wh = weekday.filter(w => w.habit != null && w.nHabit >= 2);
+  if (wh.length >= 5) {
+    const hi = wh.reduce((a, b) => b.habit > a.habit ? b : a), lo = wh.reduce((a, b) => b.habit < a.habit ? b : a);
+    if (hi.habit - lo.habit >= 0.2) add('warn', '🗓', `You complete the fewest habits on <b>${DOW_LONG[lo.i]}</b> (${pct(lo.habit)} vs ${pct(hi.habit)} on ${DOW_LONG[hi.i]}). Plan ahead for that day.`, 3);
+  }
+
+  const hs = habits.filter(x => x.rate != null);
+  if (hs.length) {
+    const top = hs.reduce((a, b) => b.rate > a.rate ? b : a);
+    if (top.rate >= 0.6) add('good', '🔥', `<b>${esc(top.h.name)}</b> is your most consistent habit at ${pct(top.rate)} of days.`, 2);
+    hs.filter(x => x.rate < 0.35 && x !== top).slice(0, 2).forEach(x =>
+      add('warn', '⚠', `<b>${esc(x.h.name)}</b> is only done on ${pct(x.rate)} of days. Try making it smaller or tying it to an existing routine.`, 3));
+    hs.forEach(x => {
+      if (x.recent != null && x.before != null && Math.abs(x.recent - x.before) >= 0.25)
+        add(x.recent > x.before ? 'good' : 'warn', x.recent > x.before ? '⬆' : '⬇', `<b>${esc(x.h.name)}</b> ${x.recent > x.before ? 'picked up' : 'slipped'}: ${pct(x.recent)} in the last 2 weeks vs ${pct(x.before)} the 2 weeks before.`, 3);
+    });
+  }
+
+  goals.forEach(({ g, f }) => {
+    const u = g.unit ? ' ' + esc(g.unit) : '';
+    if (f.status === 'behind') add('warn', '🎯', `<b>${esc(g.title)}</b> is behind. At your current pace you'd finish around ${fmtDate(f.eta, { month: 'short', day: 'numeric', year: 'numeric' })}, after the ${fmtDate(g.deadline)} deadline. You need about <b>${fmtNum(f.need * 7)}${u}/week</b>.`, 5);
+    else if (f.status === 'ontrack') add('good', '🎯', `<b>${esc(g.title)}</b> is on track. You should reach it around ${fmtDate(f.eta)}, before the ${fmtDate(g.deadline)} deadline.`, 2);
+    else if (f.status === 'overdue') add('bad', '⏰', `<b>${esc(g.title)}</b> passed its deadline ${-f.daysLeft} days ago at ${Math.round(goalPct(g) * 100)}%. Set a new date or mark it achieved.`, 4);
+    else if (f.sinceUpdate != null && f.sinceUpdate >= 14 && f.status !== 'reached') add('warn', '💤', `No progress logged on <b>${esc(g.title)}</b> for ${f.sinceUpdate} days.`, 3);
+    else if (f.status === 'reached') add('good', '🏁', `<b>${esc(g.title)}</b> hit its target. Mark it achieved!`, 2);
+  });
+
+  if (areas.length) {
+    const up = areas.reduce((a, b) => b.diff > a.diff ? b : a), down = areas.reduce((a, b) => b.diff < a.diff ? b : a);
+    if (up.diff >= 1) add('good', '🌱', `<b>${esc(up.a.name)}</b> improved the most: ${up.first} → ${up.last}.`, 3);
+    if (down.diff <= -1) add('warn', '🍂', `<b>${esc(down.a.name)}</b> dropped from ${down.first} to ${down.last}.`, 4);
+  }
+  if (latestRating) {
+    const scored = state.areas.filter(a => latestRating.scores[a.id] != null);
+    if (scored.length) {
+      const low = scored.reduce((a, b) => latestRating.scores[b.id] < latestRating.scores[a.id] ? b : a);
+      const hasGoal = state.goals.some(g => !g.done && g.areaId === low.id);
+      if (latestRating.scores[low.id] <= 5 && !hasGoal) add('info', '🧭', `<b>${esc(low.name)}</b> is your lowest-rated area (${latestRating.scores[low.id]}/10) and has no active goal. One small goal there could make a big difference.`, 4);
+    }
+    const age = daysBetween(latestRating.date, today);
+    if (age >= 30) add('info', '🔄', `Your last life-area check-in was ${age} days ago. <a href="#areas">Check in</a> to see how things changed.`, 2);
+  }
+
+  const j30 = lastNDays(30).filter(journalHas).length;
+  if (Object.keys(state.journal).length) {
+    if (j30 >= 20) add('good', '✍', `You journaled on ${j30} of the last 30 days. Great consistency!`, 1);
+    else if (j30 < 10) add('info', '✍', `You journaled on ${j30} of the last 30 days. More entries make these insights more accurate.`, 1);
+  }
+
+  if (typeof nutritionFindings === 'function') nutritionFindings(days, add);
+
+  F.sort((a, b) => b.weight - a.weight);
+  return { days, moodDays, moodHabit, weekday, weeks, habits, goals, areas, findings: F };
+}
+
+/* Insight charts */
+function divergingBars(items, { fmt, extent }) {
+  const w = 440, rowH = 30, labelW = 140, valW = 44;
+  const h = items.length * rowH;
+  const ext = extent || Math.max(0.5, ...items.map(i => Math.abs(i.value)));
+  const plotW = w - labelW - valW, zero = labelW + plotW / 2;
+  const X = v => zero + (v / ext) * (plotW / 2 - 4);
+  let g = '';
+  items.forEach((it, i) => {
+    const y = i * rowH, x = X(it.value), x0 = Math.min(zero, x), bw = Math.max(2, Math.abs(x - zero));
+    g += `<g class="hit" tabindex="0"><title>${esc(it.title || '')}</title>
+      <rect x="0" y="${y}" width="${w}" height="${rowH}" fill="transparent"/>
+      <text class="lbl" x="${labelW - 10}" y="${y + rowH / 2}" text-anchor="end" dominant-baseline="middle">${esc(trunc(it.label, 19))}</text>
+      <rect x="${x0.toFixed(1)}" y="${y + 9}" width="${bw.toFixed(1)}" height="${rowH - 18}" rx="4" fill="${it.value >= 0 ? 'var(--pos)' : 'var(--neg)'}"/>
+      <text class="axis num" x="${w}" y="${y + rowH / 2}" text-anchor="end" dominant-baseline="middle">${fmt(it.value)}</text></g>`;
+  });
+  g += `<line class="axis-line" x1="${zero}" x2="${zero}" y1="0" y2="${h}"/>`;
+  return `<svg class="chart" viewBox="0 0 ${w} ${h}" style="max-width:${w * 1.25}px" role="img">${g}</svg>`;
+}
+
+function columnChart(items, { max, fmt, color = 'var(--accent)' }) {
+  const w = 440, h = 170, pt = 18, pb = 22, gap = 12;
+  const bw = (w - gap * (items.length - 1)) / items.length;
+  const Y = v => pt + (h - pt - pb) * (1 - v / max);
+  let g = `<line class="axis-line" x1="0" x2="${w}" y1="${h - pb}" y2="${h - pb}"/>`;
+  items.forEach((it, i) => {
+    const x = i * (bw + gap);
+    g += `<g class="hit" tabindex="0"><title>${esc(it.title)}</title><rect x="${x}" y="0" width="${bw}" height="${h}" fill="transparent"/>`;
+    if (it.value != null) {
+      const y = Math.min(Y(it.value), h - pb - 4);
+      g += `<path d="M${x} ${h - pb} V${y + 4} q0 -4 4 -4 H${x + bw - 4} q4 0 4 4 V${h - pb} Z" fill="${color}"/>`;
+      if (it.label) g += `<text class="axis num" x="${x + bw / 2}" y="${y - 5}" text-anchor="middle">${fmt(it.value)}</text>`;
+    } else {
+      g += `<text class="axis" x="${x + bw / 2}" y="${h - pb - 6}" text-anchor="middle">–</text>`;
+    }
+    g += `<text class="axis" x="${x + bw / 2}" y="${h - 6}" text-anchor="middle">${esc(it.name)}</text></g>`;
+  });
+  return `<svg class="chart" viewBox="0 0 ${w} ${h}" style="max-width:${w * 1.25}px" role="img">${g}</svg>`;
+}
+
+function heatmap(days) {
+  const cell = 13, gapPx = 3, top = 16, left = 26;
+  const offset = dowIdx(days[0]);
+  const cols = Math.ceil((days.length + offset) / 7);
+  const w = left + cols * (cell + gapPx), h = top + 7 * (cell + gapPx);
+  let g = '';
+  [0, 2, 4, 6].forEach(i => { g += `<text class="axis" x="0" y="${top + i * (cell + gapPx) + cell - 2}" font-size="10">${DOW[i]}</text>`; });
+  let lastMonth = -1;
+  days.forEach((k, idx) => {
+    const pos = idx + offset, c = Math.floor(pos / 7), r = pos % 7;
+    const x = left + c * (cell + gapPx), y = top + r * (cell + gapPx);
+    const d = parseKey(k);
+    if (r === 0 || idx === 0) {
+      if (d.getMonth() !== lastMonth && c * (cell + gapPx) < w - 30) {
+        g += `<text class="axis" x="${x}" y="10" font-size="10">${d.toLocaleDateString(undefined, { month: 'short' })}</text>`;
+        lastMonth = d.getMonth();
+      }
+    }
+    const v = habitRateOn(k);
+    const level = v == null ? -1 : v === 0 ? 0 : Math.min(4, Math.ceil(v * 4));
+    const op = [0, 0.3, 0.5, 0.75, 1][level] ?? 0;
+    const fill = level <= 0 ? 'var(--panel-2)' : 'var(--accent)';
+    g += `<rect x="${x}" y="${y}" width="${cell}" height="${cell}" rx="3" fill="${fill}" fill-opacity="${level <= 0 ? 1 : op}"><title>${fmtDate(k, { weekday: 'short', month: 'short', day: 'numeric' })}: ${v == null ? 'no habits yet' : pct(v) + ' of habits done'}</title></rect>`;
+  });
+  return `<div style="overflow-x:auto"><svg class="chart heat" viewBox="0 0 ${w} ${h}" style="width:${w}px;max-width:none" role="img" aria-label="Habit completion calendar">${g}</svg></div>
+    <div class="legend" style="justify-content:flex-end;margin-top:6px">Less ${[0, 1, 2, 3, 4].map(l => `<i class="sq" style="background:${l ? 'var(--accent)' : 'var(--panel-2)'};opacity:${l ? [0, 0.3, 0.5, 0.75, 1][l] : 1}"></i>`).join('')} More</div>`;
+}
+
+const statusChip = s => { const m = GOAL_STATUS[s]; return `<span class="chip tone-${m.tone}">${m.icon} ${m.label}</span>`; };
+
+views.insights = () => {
+  const A = analyze(insightsPeriod);
+  const hasAny = state.habits.length || state.goals.length || Object.keys(state.journal).length || state.ratings.length;
+  const periodTabs = [[30, '30 days'], [90, '90 days'], [365, '1 year']].map(([n, l]) =>
+    `<button class="tab ${insightsPeriod === n ? 'active' : ''}" data-action="insights-period" data-id="${n}">${l}</button>`).join('');
+
+  if (!hasAny) return `<div class="page-head"><div><h1>Insights</h1><p>Patterns and forecasts from your data.</p></div></div>
+    <div class="card empty">Nothing to analyze yet. Add some habits and goals, and log your mood for a week or two. Insights will appear here automatically.</div>`;
+
+  const moodHabitCard = A.moodHabit.length
+    ? divergingBars(A.moodHabit.map(x => ({ label: x.h.name, value: x.diff, title: `${x.h.name}: mood ${round(x.on)} on ${x.nOn} days done vs ${round(x.off)} on ${x.nOff} days skipped` })),
+        { fmt: v => (v >= 0 ? '+' : '') + round(v), extent: 2 })
+      + `<div class="legend" style="margin-top:8px"><span><i class="sq" style="background:var(--pos)"></i>Better mood when done</span><span><i class="sq" style="background:var(--neg)"></i>Lower mood when done</span></div>`
+    : `<p class="muted small">Needs at least 3 days with and 3 days without each habit on which you also rated your mood. You have ${A.moodDays.length} mood ratings in this period.</p>`;
+
+  const moodByDay = A.weekday.some(w => w.mood != null)
+    ? columnChart(A.weekday.map(w => ({ name: DOW[w.i], value: w.mood, label: true, title: w.mood != null ? `${DOW_LONG[w.i]}: average mood ${round(w.mood)} (${w.nMood} days)` : `${DOW_LONG[w.i]}: not enough data` })), { max: 5, fmt: v => round(v) })
+    : '<p class="muted small">Rate your mood on a few more days to see patterns.</p>';
+  const habitByDay = A.weekday.some(w => w.habit != null)
+    ? columnChart(A.weekday.map(w => ({ name: DOW[w.i], value: w.habit, label: true, title: w.habit != null ? `${DOW_LONG[w.i]}: ${pct(w.habit)} of habits done` : `${DOW_LONG[w.i]}: no data` })), { max: 1, fmt: v => Math.round(v * 100) })
+    : '<p class="muted small">Track some habits to see patterns.</p>';
+
+  const wk = A.weeks.filter(w => w.rate != null || w.mood != null);
+  const trend = wk.length >= 2
+    ? lineChart([{ name: 'Habits done', color: 'var(--accent)', values: wk.map(w => w.rate != null ? Math.round(w.rate * 100) : null) }], wk.map(w => 'wk of ' + fmtDate(w.wk)), { min: 0, max: 100, ticks: 4 })
+    : '<p class="muted small">Needs at least two weeks of data.</p>';
+  const moodTrend = wk.filter(w => w.mood != null).length >= 2
+    ? lineChart([{ name: 'Avg mood', color: 'var(--accent)', values: wk.map(w => w.mood != null ? round(w.mood) : null) }], wk.map(w => 'wk of ' + fmtDate(w.wk)), { min: 1, max: 5, ticks: 4 })
+    : '<p class="muted small">Needs at least two weeks of mood ratings.</p>';
+
+  return `
+  <div class="page-head">
+    <div><h1>Insights</h1><p>Patterns, trends and forecasts calculated from your habits, moods, goals and check-ins.</p></div>
+    <div class="tabs" style="margin:0">${periodTabs}</div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2>Key findings</h2><span class="small muted">last ${insightsPeriod} days</span></div>
+    ${A.findings.length ? `<ul class="findings">${A.findings.map(f => `<li class="tone-${f.tone}"><span class="f-icon">${f.icon}</span><span>${f.text}</span></li>`).join('')}</ul>`
+      : '<p class="muted small">No strong patterns yet. Keep logging habits, mood and goal progress, and findings will appear as your data grows.</p>'}
+  </div>
+
+  <div class="grid cols-2" style="margin-top:16px">
+    <div class="card">
+      <div class="card-head"><h2>What lifts your mood</h2></div>
+      <p class="small muted" style="margin:-6px 0 10px">How your average mood (1–5) changes on days you do each habit vs days you skip it.</p>
+      ${moodHabitCard}
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Habit calendar</h2><span class="small muted">share of habits done each day</span></div>
+      ${heatmap(A.days)}
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Mood by weekday</h2><span class="small muted">average, 1–5</span></div>
+      ${moodByDay}
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Habits by weekday</h2><span class="small muted">% completed</span></div>
+      ${habitByDay}
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Habit completion by week</h2><span class="small muted">%</span></div>
+      ${trend}
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Mood by week</h2><span class="small muted">average, 1–5</span></div>
+      ${moodTrend}
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <div class="card-head"><h2>Goal forecasts</h2><span class="small muted">based on your average pace since each goal was created</span></div>
+    ${A.goals.length ? `<div class="table-wrap"><table class="table">
+      <thead><tr><th>Goal</th><th>Progress</th><th class="r">Your pace</th><th class="r">Needed</th><th>Forecast</th><th>Status</th></tr></thead>
+      <tbody>${A.goals.map(({ g, f }) => {
+        const u = g.unit ? ' ' + esc(g.unit) : '';
+        return `<tr>
+          <td><b>${esc(g.title)}</b><div class="small muted">${esc(areaOf(g.areaId).name)}</div></td>
+          <td style="min-width:120px"><div class="row" style="flex-wrap:nowrap"><div class="bar" style="flex:1"><i style="width:${goalPct(g) * 100}%"></i></div><span class="small num">${Math.round(goalPct(g) * 100)}%</span></div></td>
+          <td class="r num">${f.status === 'early' ? '–' : fmtNum(f.pace * 7) + u + '/wk'}</td>
+          <td class="r num">${f.need != null && f.status !== 'reached' ? fmtNum(f.need * 7) + u + '/wk' : '–'}</td>
+          <td class="small">${f.eta ? fmtDate(f.eta, { month: 'short', day: 'numeric', year: 'numeric' }) : f.status === 'early' ? 'Log progress for a few days' : '–'}${g.deadline ? `<div class="muted">deadline ${fmtDate(g.deadline)}</div>` : ''}</td>
+          <td>${statusChip(f.status)}</td></tr>`;
+      }).join('')}</tbody></table></div>` : '<p class="muted small">No active goals.</p>'}
+  </div>
+
+  <div class="grid cols-2" style="margin-top:16px;align-items:start">
+    <div class="card">
+      <div class="card-head"><h2>Habit scorecard</h2></div>
+      ${A.habits.length ? `<div class="table-wrap"><table class="table">
+        <thead><tr><th>Habit</th><th class="r">${insightsPeriod}d rate</th><th class="r">Last 2 wks</th><th class="r">Streak</th><th class="r">Best</th></tr></thead>
+        <tbody>${A.habits.map(x => {
+          const ch = x.recent != null && x.before != null ? x.recent - x.before : null;
+          return `<tr><td>${esc(x.h.name)}</td><td class="r num">${pct(x.rate)}</td>
+            <td class="r num">${pct(x.recent)}${ch != null && Math.abs(ch) >= 0.05 ? ` <span class="${ch > 0 ? 'up' : 'down'}">${ch > 0 ? '▲' : '▼'}${Math.round(Math.abs(ch) * 100)}</span>` : ''}</td>
+            <td class="r num">${x.streak}</td><td class="r num">${x.best}</td></tr>`;
+        }).join('')}</tbody></table></div>` : '<p class="muted small">No habits yet.</p>'}
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Life area changes</h2><span class="small muted">first vs latest check-in in period</span></div>
+      ${A.areas.length ? divergingBars(A.areas.map(x => ({ label: x.a.name, value: x.diff, title: `${x.a.name}: ${x.first} → ${x.last}` })), { fmt: v => (v > 0 ? '+' : '') + v, extent: Math.max(3, ...A.areas.map(x => Math.abs(x.diff))) })
+        + `<div class="legend" style="margin-top:8px"><span><i class="sq" style="background:var(--pos)"></i>Improved</span><span><i class="sq" style="background:var(--neg)"></i>Declined</span></div>`
+        : '<p class="muted small">Needs two or more life-area check-ins within this period.</p>'}
+    </div>
+  </div>`;
+};
+
+let reviewWeek = weekStart();
+const REVIEW_PROMPTS = [
+  { name: 'wins', label: '🏆 Wins — what went well this week?', ph: 'Big or small, write them down.' },
+  { name: 'challenges', label: '🧗 Challenges — what was hard or didn’t go to plan?', ph: 'What got in the way?' },
+  { name: 'lessons', label: '💡 Lessons — what did you learn?', ph: 'About yourself, your work, other people…' },
+  { name: 'focus', label: '🎯 Focus — your top priorities for next week', ph: '1.\n2.\n3.' },
+];
+function weekSummary(wk) {
+  const days = weekDays(wk), first = days[0], last = days[6];
+  const today = dkey();
+  const elapsed = days.filter(k => k <= today);
+  // Habits: count only days that have passed and on which the habit existed
+  const habits = state.habits.map(h => {
+    const counted = elapsed.filter(k => k >= (h.created || '0000'));
+    const done = days.filter(k => h.checks[k]).length;
+    return { h, done, possible: counted.length };
+  });
+  const hDone = habits.reduce((s, x) => s + x.done, 0), hPossible = habits.reduce((s, x) => s + x.possible, 0);
+  // Goals: progress logged during the week
+  const goals = state.goals.map(g => {
+    const log = (g.log || []).filter(l => l.date <= last);
+    const before = log.filter(l => l.date < first).at(-1);
+    const inWeek = log.filter(l => l.date >= first);
+    if (!inWeek.length) return null;
+    const from = before ? before.value : (num(g.start) ?? 0), to = inWeek.at(-1).value;
+    const pctFrom = goalPct({ ...g, current: from }), pctTo = goalPct({ ...g, current: to });
+    return { g, from, to, pctFrom, pctTo, updates: inWeek.length };
+  }).filter(Boolean);
+  const achieved = state.goals.filter(g => g.done && g.doneDate >= first && g.doneDate <= last);
+  // Mood & journal
+  const moods = days.map(k => state.journal[k]?.mood ?? null);
+  const moodVals = moods.filter(v => v != null);
+  const moodAvg = moodVals.length ? moodVals.reduce((a, b) => a + b, 0) / moodVals.length : null;
+  const entries = days.filter(journalHas).length;
+  const checkins = state.ratings.filter(r => r.date >= first && r.date <= last);
+  return { days, habits, hDone, hPossible, goals, achieved, moods, moodAvg, entries, checkins, elapsed: elapsed.length };
+}
+
+views.review = () => {
+  const wk = reviewWeek, thisWeek = weekStart();
+  const days = weekDays(wk);
+  const s = weekSummary(wk);
+  const r = state.reviews[wk] || {};
+  const isCurrent = wk === thisWeek, isFuture = wk > thisWeek;
+  const range = `${fmtDate(days[0])} – ${fmtDate(days[6], { month: 'short', day: 'numeric', year: 'numeric' })}`;
+  const prevWk = dkey(addDays(parseKey(wk), -7)), nextWk = dkey(addDays(parseKey(wk), 7));
+  const prevS = weekSummary(prevWk);
+  const pct = (a, b) => b ? Math.round(a / b * 100) : null;
+  const hRate = pct(s.hDone, s.hPossible), hRatePrev = pct(prevS.hDone, prevS.hPossible);
+  const cmp = (cur, prev, unit = '') => cur == null || prev == null ? '' :
+    `<span class="${cur >= prev ? 'up' : 'down'}">${cur >= prev ? '▲' : '▼'} ${Math.abs(round(cur - prev))}${unit}</span> vs last week`;
+  const past = Object.keys(state.reviews).filter(reviewHas).sort().reverse();
+
+  return `
+  <div class="page-head">
+    <div><h1>Weekly review</h1><p>Look back at the week, celebrate progress and set your focus for the next one.</p></div>
+    <div class="row">
+      <button class="btn sm" data-action="review-week" data-date="${prevWk}">‹ Prev</button>
+      <b style="min-width:170px;text-align:center">${range}</b>
+      <button class="btn sm" data-action="review-week" data-date="${nextWk}" ${nextWk > thisWeek ? 'disabled' : ''}>Next ›</button>
+      ${!isCurrent ? `<button class="btn sm ghost" data-action="review-week" data-date="${thisWeek}">This week</button>` : ''}
+    </div>
+  </div>
+
+  <div class="grid stats">
+    <div class="card stat"><div class="label">Habit completion</div><div class="value">${hRate != null ? hRate + '%' : '–'}</div><div class="sub">${s.hDone} of ${s.hPossible} check-offs ${cmp(hRate, hRatePrev, '%') ? '· ' + cmp(hRate, hRatePrev, '%') : ''}</div></div>
+    <div class="card stat"><div class="label">Average mood</div><div class="value">${s.moodAvg != null ? MOODS[Math.round(s.moodAvg) - 1].e + ' ' + round(s.moodAvg) : '–'}</div><div class="sub">${cmp(s.moodAvg, prevS.moodAvg) || `${s.moods.filter(v => v != null).length} days rated`}</div></div>
+    <div class="card stat"><div class="label">Goals moved</div><div class="value">${s.goals.length}</div><div class="sub">${s.achieved.length ? `${s.achieved.length} achieved 🎉` : `${s.goals.reduce((a, x) => a + x.updates, 0)} progress updates`}</div></div>
+    <div class="card stat"><div class="label">Journal</div><div class="value">${s.entries}<span class="muted small"> / ${isCurrent ? s.elapsed : 7}</span></div><div class="sub">days with an entry</div></div>
+  </div>
+
+  <div class="grid cols-2" style="align-items:start">
+    <div class="stack">
+      <div class="card">
+        <div class="card-head"><h2>Habits this week</h2></div>
+        ${s.habits.length ? `
+          <div class="week-row"><span></span>${days.map(k => `<span class="day-head">${parseKey(k).toLocaleDateString(undefined, { weekday: 'narrow' })}</span>`).join('')}<span></span></div>
+          ${s.habits.map(({ h, done, possible }) => {
+            const a = areaOf(h.areaId);
+            return `<div class="week-row">
+              <span class="ellipsis">${esc(h.name)}</span>
+              ${days.map(k => `<span class="wday ${h.checks[k] ? 'on' : ''} ${k > dkey() ? 'future' : ''}" style="${h.checks[k] ? `background:${esc(a.color)}` : ''}">${h.checks[k] ? '✓' : ''}</span>`).join('')}
+              <span class="small muted" style="text-align:right">${done}/${possible}</span>
+            </div>`;
+          }).join('')}` : '<p class="muted small">No habits tracked yet.</p>'}
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>Goal progress</h2></div>
+        ${s.goals.length || s.achieved.length ? `<div class="stack">
+          ${s.goals.map(x => {
+            const a = areaOf(x.g.areaId), gain = Math.round((x.pctTo - x.pctFrom) * 100);
+            return `<div>
+              <div class="row"><span class="goal-title">${esc(x.g.title)}</span><span class="spacer"></span><span class="small ${gain >= 0 ? 'up' : 'down'}">${gain >= 0 ? '+' : ''}${gain}%</span></div>
+              <div class="bar" style="margin-top:6px;position:relative"><i style="width:${x.pctTo * 100}%;background:${esc(a.color)}"></i></div>
+              <div class="goal-meta"><span>${round(x.from, 2)} → ${round(x.to, 2)}${x.g.unit ? ' ' + esc(x.g.unit) : ''}</span><span>${Math.round(x.pctTo * 100)}% of target</span></div>
+            </div>`;
+          }).join('')}
+          ${s.achieved.map(g => `<div class="row"><span>🎉</span><b>${esc(g.title)}</b><span class="muted small">achieved ${fmtDate(g.doneDate)}</span></div>`).join('')}
+        </div>` : '<p class="muted small">No goal progress logged this week.</p>'}
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>Mood & journal</h2></div>
+        <div class="week-row mood-week">
+          ${days.map((k, i) => {
+            const m = MOODS.find(x => x.v === s.moods[i]);
+            return `<a href="#journal" class="mood-day" data-action="open-entry" data-date="${k}" title="${fmtDate(k, { weekday: 'long', month: 'short', day: 'numeric' })}">
+              <span class="small muted">${parseKey(k).toLocaleDateString(undefined, { weekday: 'short' })}</span>
+              <span style="font-size:1.5rem">${m ? m.e : '·'}</span>
+              ${journalHas(k) && (state.journal[k].text || '').trim() ? '<span class="small muted">✎</span>' : '<span class="small">&nbsp;</span>'}
+            </a>`;
+          }).join('')}
+        </div>
+        ${s.checkins.length ? `<p class="small muted" style="margin:12px 0 0">Life-area check-in on ${s.checkins.map(c => fmtDate(c.date)).join(', ')} — score ${round(lifeScore(s.checkins.at(-1)))}/10</p>` : ''}
+      </div>
+    </div>
+
+    <form class="card stack" id="review-form">
+      <div class="card-head" style="margin:0"><h2>Reflection</h2>${r.updated ? `<span class="small muted">saved ${new Date(r.updated).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>` : ''}</div>
+      ${isFuture ? '<p class="muted">This week hasn’t happened yet.</p>' : `
+      <div class="field"><span>How would you rate this week overall?</span>
+        <div class="rating">${Array.from({ length: 10 }, (_, i) => i + 1).map(v => `<label><input type="radio" name="rating" value="${v}" ${r.rating === v ? 'checked' : ''}><span>${v}</span></label>`).join('')}</div>
+      </div>
+      ${REVIEW_PROMPTS.map(p => `<label class="field"><span>${esc(p.label)}</span><textarea name="${p.name}" rows="4" placeholder="${esc(p.ph)}">${esc(r[p.name] || '')}</textarea></label>`).join('')}
+      ${(() => { const pf = state.reviews[prevWk]?.focus; return pf ? `<div class="callout small"><b>Last week you planned to focus on:</b><p style="margin:4px 0 0;white-space:pre-wrap">${esc(pf)}</p></div>` : ''; })()}
+      <div class="row"><button class="btn primary" type="submit">Save review</button>
+        ${reviewHas(wk) ? '<button type="button" class="btn ghost danger" data-action="del-review">Delete</button>' : ''}</div>`}
+    </form>
+  </div>
+
+  <div style="margin-top:16px">${reviewAiCard(wk)}</div>
+
+  ${past.length ? `<div class="section-title">Past reviews</div>
+  <div class="card">${past.slice(0, 26).map(k => {
+    const pr = state.reviews[k];
+    return `<div class="entry"><div class="row">
+      <a href="#review" data-action="review-week" data-date="${k}"><b>Week of ${fmtDate(k, { month: 'short', day: 'numeric', year: 'numeric' })}</b></a>
+      <span class="spacer"></span>${pr.rating ? `<span class="chip">${pr.rating}/10</span>` : ''}</div>
+      ${pr.wins ? `<p class="small"><span class="muted">Wins:</span> ${esc(pr.wins.length > 200 ? pr.wins.slice(0, 200) + '…' : pr.wins)}</p>` : ''}
+    </div>`;
+  }).join('')}</div>` : ''}`;
+};
+views.review.after = () => {
+  const form = $('#review-form');
+  if (!form || !$('textarea', form)) return;
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const data = { rating: num(fd.get('rating')) };
+    REVIEW_PROMPTS.forEach(p => { data[p.name] = String(fd.get(p.name) || '').trim(); });
+    if (!data.rating && !REVIEW_PROMPTS.some(p => data[p.name])) { toast('Rate the week or answer a prompt first'); return; }
+    state.reviews[reviewWeek] = { ...data, updated: Date.now() };
+    commit(); toast('Weekly review saved ✓');
+  });
+};
+
+views.settings = () => {
+  const count = `${state.goals.length} goals · ${state.habits.length} habits · ${Object.keys(state.journal).length} journal entries · ${state.ratings.length} check-ins · ${Object.keys(state.reviews).length} weekly reviews`;
+  return `
+  <div class="page-head"><div><h1>Your data</h1><p>Everything is stored privately in this browser on this device. Nothing is sent anywhere.</p></div></div>
+  <div class="grid cols-2" style="align-items:start">
+    <div class="card stack">
+      <h2>Backup</h2>
+      <p class="muted small" style="margin:0">${count}</p>
+      <p class="small" style="margin:0">Export a backup file regularly — clearing your browser data would erase your progress. You can also use the backup to move your data to another computer.</p>
+      <div class="row">
+        <button class="btn primary" data-action="export">⬇ Export backup</button>
+        <label class="btn" style="cursor:pointer">⬆ Import backup<input type="file" id="import-file" accept="application/json,.json" hidden></label>
+      </div>
+    </div>
+    <div class="card stack">
+      <h2>Start over</h2>
+      <p class="small" style="margin:0">Permanently delete all goals, habits, journal entries and check-ins from this browser.</p>
+      <div><button class="btn danger" data-action="reset">Delete all data</button></div>
+    </div>
+  </div>`;
+};
+views.settings.after = () => {
+  $('#import-file').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      if (!data || typeof data !== 'object' || !Array.isArray(data.goals)) throw new Error('Not a Life Progress backup');
+      if (!confirm('Replace all current data with this backup?')) return;
+      state = normalize(data);
+      commit(); toast('Backup imported ✓');
+    } catch (err) { toast('Import failed: ' + err.message); }
+    e.target.value = '';
+  });
+};
+
+/* ---------- Actions ---------- */
+function goalForm(g) {
+  const isNew = !g;
+  g = g || { title: '', areaId: '', start: 0, current: 0, target: 100, unit: '%', deadline: '', why: '' };
+  openForm({
+    title: isNew ? 'New goal' : 'Edit goal',
+    submit: isNew ? 'Create goal' : 'Save',
+    fields: [
+      { name: 'title', label: 'Goal', value: g.title, placeholder: 'e.g. Run a half marathon', required: true },
+      [{ name: 'areaId', label: 'Life area', type: 'select', options: areaOptions(g.areaId) },
+       { name: 'deadline', label: 'Deadline (optional)', type: 'date', value: g.deadline }],
+      [{ name: 'start', label: 'Starting value', type: 'number', value: g.start },
+       { name: 'target', label: 'Target value', type: 'number', value: g.target }],
+      [{ name: 'current', label: 'Current value', type: 'number', value: g.current },
+       { name: 'unit', label: 'Unit', value: g.unit, placeholder: 'km, €, books, kg…' }],
+      { name: 'why', label: 'Why does this matter? (optional)', type: 'textarea', value: g.why },
+    ],
+    onSubmit: v => {
+      if (!v.title) return 'Give your goal a name';
+      const start = num(v.start) ?? 0, target = num(v.target), current = num(v.current) ?? start;
+      if (target == null) return 'Enter a target value';
+      const data = { title: v.title, areaId: v.areaId, deadline: v.deadline, start, target, current, unit: v.unit, why: v.why };
+      if (isNew) state.goals.push({ id: uid(), created: dkey(), initial: current, done: false, log: [], ...data });
+      else Object.assign(g, data);
+      commit(); toast(isNew ? 'Goal created 🎯' : 'Goal updated');
+    },
+  });
+}
+
+function habitForm(h) {
+  const isNew = !h;
+  openForm({
+    title: isNew ? 'New habit' : 'Edit habit',
+    submit: isNew ? 'Create habit' : 'Save',
+    fields: [
+      { name: 'name', label: 'Habit', value: h?.name, placeholder: 'e.g. Meditate 10 minutes', required: true },
+      { name: 'areaId', label: 'Life area', type: 'select', options: areaOptions(h?.areaId ?? '') },
+    ],
+    onSubmit: v => {
+      if (!v.name) return 'Give your habit a name';
+      if (isNew) state.habits.push({ id: uid(), name: v.name, areaId: v.areaId, created: dkey(), checks: {} });
+      else Object.assign(h, { name: v.name, areaId: v.areaId });
+      commit(); toast(isNew ? 'Habit added ✓' : 'Habit updated');
+    },
+  });
+}
+
+function areaForm(a) {
+  const isNew = !a;
+  openForm({
+    title: isNew ? 'New life area' : 'Edit life area',
+    fields: [
+      { name: 'name', label: 'Name', value: a?.name, placeholder: 'e.g. Spirituality', required: true },
+      { name: 'color', label: 'Color', type: 'color', value: a?.color || PALETTE[state.areas.length % PALETTE.length] },
+      ...(isNew ? [] : [{ name: 'remove', label: 'Delete this area?', type: 'select', options: [{ value: '', label: 'Keep' }, { value: 'yes', label: 'Delete (goals & habits move to General)' }] }]),
+    ],
+    onSubmit: v => {
+      if (v.remove === 'yes') {
+        state.areas = state.areas.filter(x => x !== a);
+        state.goals.forEach(g => { if (g.areaId === a.id) g.areaId = ''; });
+        state.habits.forEach(h => { if (h.areaId === a.id) h.areaId = ''; });
+        commit(); toast('Area deleted'); return;
+      }
+      if (!v.name) return 'Give the area a name';
+      if (isNew) state.areas.push({ id: uid(), name: v.name, color: v.color });
+      else Object.assign(a, { name: v.name, color: v.color });
+      commit();
+    },
+  });
+}
+
+const findGoal = id => state.goals.find(g => g.id === id);
+const findHabit = id => state.habits.find(h => h.id === id);
+
+const actions = {
+  'add-goal': () => goalForm(),
+  'edit-goal': d => goalForm(findGoal(d.id)),
+  'del-goal': d => { const g = findGoal(d.id); if (g && confirm(`Delete goal “${g.title}”?`)) { state.goals = state.goals.filter(x => x !== g); commit(); } },
+  'toggle-goal': d => {
+    const g = findGoal(d.id); g.done = !g.done; g.doneDate = g.done ? dkey() : null;
+    commit(); if (g.done) toast('Goal achieved! 🎉');
+  },
+  'goal-filter': d => { goalFilter = d.id; render(); },
+  'log-goal': d => {
+    const g = findGoal(d.id);
+    openForm({
+      title: `Update: ${g.title}`,
+      submit: 'Log progress',
+      fields: [
+        { name: 'value', label: `New current value${g.unit ? ` (${g.unit})` : ''} — target ${g.target}`, type: 'number', value: g.current, required: true },
+        { name: 'note', label: 'Note (optional)', placeholder: 'What did you do?' },
+      ],
+      onSubmit: v => {
+        const value = num(v.value);
+        if (value == null) return 'Enter a number';
+        const before = goalPct(g);
+        g.current = value;
+        (g.log = g.log || []).push({ date: dkey(), value, note: v.note });
+        commit();
+        toast(goalPct(g) >= 1 && before < 1 ? 'Target reached! 🎉 Mark it achieved when ready.' : 'Progress logged ✓');
+      },
+    });
+  },
+  'add-habit': () => habitForm(),
+  'edit-habit': d => habitForm(findHabit(d.id)),
+  'del-habit': d => { const h = findHabit(d.id); if (h && confirm(`Delete habit “${h.name}” and its history?`)) { state.habits = state.habits.filter(x => x !== h); commit(); } },
+  'toggle-habit': d => {
+    const h = findHabit(d.id);
+    if (h.checks[d.date]) delete h.checks[d.date]; else h.checks[d.date] = true;
+    commit();
+  },
+  'quick-mood': d => {
+    const k = dkey();
+    state.journal[k] = { ...(state.journal[k] || { text: '' }), mood: +d.mood, updated: Date.now() };
+    commit(); toast('Mood logged ' + MOODS.find(m => m.v === +d.mood).e);
+  },
+  'open-entry': (d, el, e) => {
+    e.preventDefault(); journalDate = d.date;
+    if (location.hash !== '#journal') location.hash = '#journal';
+    else { render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+  },
+  'del-entry': () => { if (confirm('Delete this journal entry?')) { delete state.journal[journalDate]; commit(); } },
+  'save-rating': () => {
+    const scores = {};
+    $$('input[type=range][data-area]').forEach(i => { scores[i.dataset.area] = +i.value; });
+    const note = $('#rating-note').value.trim();
+    const today = dkey();
+    state.ratings = state.ratings.filter(r => r.date !== today);
+    state.ratings.push({ date: today, scores, note });
+    commit(); toast('Check-in saved ✓');
+  },
+  'insights-period': d => { insightsPeriod = +d.id; render(); },
+  'review-week': (d, el, e) => { e.preventDefault(); reviewWeek = d.date; if (location.hash !== '#review') location.hash = '#review'; else render(); },
+  'del-review': () => { if (confirm('Delete this weekly review?')) { delete state.reviews[reviewWeek]; commit(); } },
+  'add-area': () => areaForm(),
+  'edit-area': d => areaForm(state.areas.find(a => a.id === d.id)),
+  'export': () => {
+    const blob = new Blob([JSON.stringify({ app: 'life-progress', exported: new Date().toISOString(), ...state }, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `life-progress-backup-${dkey()}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  },
+  'reset': () => {
+    if (confirm('Delete ALL your data? This cannot be undone. Consider exporting a backup first.')) {
+      state = fresh(); commit(); toast('All data deleted');
+    }
+  },
+};
+
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-action]');
+  if (!el || $('#modal').contains(el)) return;
+  const fn = actions[el.dataset.action];
+  if (fn) fn(el.dataset, el, e);
+});
+
+/* ---------- Router ---------- */
+function route() { const r = location.hash.slice(1); return views[r] ? r : 'dashboard'; }
+function render() {
+  const r = route();
+  const y = window.scrollY;
+  $('#main').innerHTML = views[r]();
+  views[r].after?.();
+  $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.route === r));
+  $('#more-btn').classList.toggle('active', !!$(`#nav-more [data-route="${r}"]`));
+  window.scrollTo(0, y);
+}
+
+// Phone menu: "More" opens a panel with the less-used pages.
+function setMoreOpen(open) {
+  document.body.classList.toggle('more-open', open);
+  $('#more-btn').setAttribute('aria-expanded', String(open));
+}
+$('#more-btn').addEventListener('click', e => { e.stopPropagation(); setMoreOpen(!document.body.classList.contains('more-open')); });
+document.addEventListener('click', e => { if (!e.target.closest('#nav-more')) setMoreOpen(false); });
+window.addEventListener('hashchange', () => setMoreOpen(false));
+window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+window.addEventListener('storage', e => { if (e.key === STORE) { state = load(); render(); } });
+// Render after all scripts (including coach.js) have registered their views.
+document.addEventListener('DOMContentLoaded', render);
+
+// Offline support / installable app (only works when served over http(s), not from a file).
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW registration failed', e)));
+}

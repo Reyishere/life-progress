@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Life Progress</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Life Progress">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <nav class="nav">
+      <div class="brand"><span class="logo">◐</span><span class="brand-text">Life Progress</span></div>
+      <a href="#dashboard" data-route="dashboard"><span class="ico">⌂</span><span>Dashboard</span></a>
+      <a href="#food" data-route="food"><span class="ico">◍</span><span>Food</span></a>
+      <a href="#habits" data-route="habits"><span class="ico">✓</span><span>Habits</span></a>
+      <a href="#coach" data-route="coach"><span class="ico">✦</span><span>AI Coach</span></a>
+      <button type="button" class="nav-more-btn" id="more-btn" aria-expanded="false"><span class="ico">☰</span><span>More</span></button>
+      <div class="nav-more" id="nav-more">
+        <a href="#goals" data-route="goals"><span class="ico">◎</span><span>Goals</span></a>
+        <a href="#journal" data-route="journal"><span class="ico">✎</span><span>Journal</span></a>
+        <a href="#review" data-route="review"><span class="ico">↻</span><span>Weekly Review</span></a>
+        <a href="#insights" data-route="insights"><span class="ico">◔</span><span>Insights</span></a>
+        <a href="#areas" data-route="areas"><span class="ico">✺</span><span>Life Areas</span></a>
+        <a href="#settings" data-route="settings"><span class="ico">⚙</span><span>Data</span></a>
+      </div>
+    </nav>
+    <main id="main"></main>
+  </div>
+  <dialog id="modal"></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+  <script src="coach.js"></script>
+  <script src="nutrition.js"></script>
+</body>
+</html>
