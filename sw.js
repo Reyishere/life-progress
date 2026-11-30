@@ -1,9 +1,9 @@
 /* Service worker: makes the app open offline.
    App files are fetched fresh when online (so updates arrive right away)
    and served from the cache when offline. Other sites (AI, food database) are never cached. */
-const CACHE = 'life-progress-v2';
+const CACHE = 'life-progress-v3';
 const APP_FILES = [
-  './', 'index.html', 'styles.css', 'app.js', 'coach.js', 'nutrition.js', 'physique.js', 'manifest.webmanifest',
+  './', 'index.html', 'styles.css', 'app.js', 'coach.js', 'nutrition.js', 'physique.js', 'ui.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
 ];
 

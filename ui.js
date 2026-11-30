@@ -1,0 +1,215 @@
+'use strict';
+/* Mobile-first UI: line icons, the Today screen and the Progress hub. */
+
+/* ---------- Line icons (24×24, stroke) ---------- */
+const ICONS = {
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/>',
+  utensils: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3zm0 0v7"/>',
+  trend: '<path d="M22 7l-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/>',
+  sparkles: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 3v4M17 5h4M5 17v4M3 19h4"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  check: '<path d="M20 6L9 17l-5-5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  droplet: '<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5S12.5 5.5 12 3c-.5 2.5-2 4.9-4 6.5S5 13 5 15a7 7 0 0 0 7 7z"/>',
+  camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/>',
+  scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10.5 8v8M14 8v8M17 8v8"/>',
+  scale: '<rect x="3" y="3" width="18" height="18" rx="5"/><path d="M7.5 9.5a6 6 0 0 1 9 0"/><path d="M12 9l1.5 2.5"/>',
+  smile: '<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/>',
+  book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>',
+  target: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+  calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M9 16l2 2 4-4"/>',
+  person: '<circle cx="12" cy="4.5" r="2.5"/><path d="M12 8v7M7 10.5h10M9.5 22l2.5-7 2.5 7"/>',
+  database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/><path d="M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/>',
+  chart: '<path d="M3 3v18h18"/><path d="M18 17V9M13 17V5M8 17v-3"/>',
+  compass: '<circle cx="12" cy="12" r="10"/><path d="M16.2 7.8l-2.1 6.3-6.3 2.1 2.1-6.3z"/>',
+  listcheck: '<path d="M3 17l2 2 4-4M3 7l2 2 4-4M13 6h8M13 12h8M13 18h8"/>',
+  left: '<path d="M15 18l-6-6 6-6"/>',
+  right: '<path d="M9 18l6-6-6-6"/>',
+  flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.4-.5-2-1-3-1.1-2.1-.2-4 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.2.4-2.3 1-3.2.5 1.2 1.4 2.2 2.5 2.7z"/>',
+};
+const icon = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+$$('[data-icon]').forEach(el => { el.innerHTML = icon(el.dataset.icon); });
+
+const isWide = () => matchMedia('(min-width: 761px)').matches;
+// A card that folds closed on phones (open on wide screens) to keep pages short.
+function fold(title, body, { sub = '', open = false } = {}) {
+  return `<details class="card fold" ${open || isWide() ? 'open' : ''}>
+    <summary><h2>${title}</h2>${sub ? `<span class="small muted">${sub}</span>` : ''}<span class="spacer"></span>${icon('right', 'chev')}</summary>
+    <div class="fold-body">${body}</div></details>`;
+}
+
+/* ---------- Progress ring ---------- */
+function ring({ value, max, label, center, sub, color, href }) {
+  const r = 34, c = 2 * Math.PI * r, p = max ? Math.min(1, value / max) : 0;
+  return `<a class="ring" href="${href}">
+    <svg viewBox="0 0 84 84" aria-hidden="true">
+      <circle cx="42" cy="42" r="${r}" class="ring-bg"/>
+      <circle cx="42" cy="42" r="${r}" class="ring-fg" style="stroke:${color}" stroke-dasharray="${(c * p).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 42 42)"/>
+    </svg>
+    <span class="ring-center"><span>${center}</span></span>
+    <span class="ring-label">${label}</span>
+    <span class="ring-sub">${sub}</span>
+  </a>`;
+}
+
+/* ---------- Today ---------- */
+let todayDate = dkey();
+views.today = () => {
+  const k = todayDate, today = dkey(), isToday = k === today;
+  const hour = new Date().getHours();
+  const greet = isToday ? (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') : fmtDate(k, { weekday: 'long' });
+  const n = nut(), t = n.targets, kcal = dayTotals(k).kcal, water = waterTotal(k), wGoal = waterGoal();
+  const habits = state.habits.filter(h => habitExists(h, k));
+  const hDone = habits.filter(h => h.checks[k]).length;
+  const mood = state.journal[k]?.mood;
+  const prev = dkey(addDays(parseKey(k), -1)), next = dkey(addDays(parseKey(k), 1));
+
+  const rings = [
+    ring({ value: kcal, max: t?.kcal, label: 'Calories', center: fmtKcal(kcal), sub: t ? (kcal <= t.kcal ? `${fmtKcal(t.kcal - kcal)} left` : `${fmtKcal(kcal - t.kcal)} over`) : 'set a target', color: 'var(--c-food)', href: '#food' }),
+    ring({ value: water, max: wGoal, label: 'Water', center: fmtL(water).replace(' l', '<small>l</small>'), sub: `of ${fmtL(wGoal)}`, color: 'var(--c-water)', href: '#food' }),
+    ring({ value: hDone, max: habits.length, label: 'Habits', center: `${hDone}<small>/${habits.length}</small>`, sub: habits.length ? (hDone === habits.length ? 'all done 🎉' : `${habits.length - hDone} to go`) : 'none yet', color: 'var(--c-habit)', href: '#habits' }),
+  ].join('');
+
+  const quick = [
+    canScan() ? ['today-scan', 'scan', 'Scan'] : null,
+    ['today-food', 'utensils', 'Food'],
+    ['today-water', 'droplet', '+250 ml'],
+    ['today-weight', 'scale', 'Weight'],
+    ['today-photo', 'camera', 'Photo'],
+    ['today-journal', 'book', 'Journal'],
+  ].filter(Boolean).map(([a, ic, l]) => `<button class="quick" data-action="${a}"><span class="quick-ic">${icon(ic)}</span><span>${l}</span></button>`).join('');
+
+  // Weekly review nudge: Fri–Sun for this week, Monday for last week
+  const dow = new Date().getDay(), thisWk = weekStart(), lastWk = dkey(addDays(parseKey(thisWk), -7));
+  const nudgeWk = !isToday ? null : [5, 6, 0].includes(dow) && !reviewHas(thisWk) ? thisWk : dow === 1 && !reviewHas(lastWk) ? lastWk : null;
+  const insight = analyze(90).findings[0];
+  const goals = state.goals.filter(g => !g.done).sort((a, b) => (a.deadline || '9999').localeCompare(b.deadline || '9999')).slice(0, 2);
+
+  return `
+  <div class="today-head">
+    <div><div class="small muted">${isToday ? new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) : 'Looking back'}</div>
+      <h1>${greet}</h1></div>
+    <div class="day-nav">
+      <button class="icon-btn" data-action="today-day" data-date="${prev}" aria-label="Previous day">${icon('left')}</button>
+      ${isToday ? '' : `<button class="btn sm" data-action="today-day" data-date="${today}">Today</button>`}
+      <button class="icon-btn" data-action="today-day" data-date="${next}" aria-label="Next day" ${isToday ? 'disabled' : ''}>${icon('right')}</button>
+    </div>
+  </div>
+
+  <div class="card rings">${rings}</div>
+
+  <div class="quick-row">${quick}</div>
+
+  ${nudgeWk ? `<button class="card nudge" data-action="review-week" data-date="${nudgeWk}">${icon('calendar')}<span><b>Weekly review</b><br><span class="small muted">Take 10 minutes to look back at ${nudgeWk === thisWk ? 'this' : 'last'} week</span></span>${icon('right', 'chev')}</button>` : ''}
+
+  <div class="card">
+    <div class="card-head"><h2>Habits</h2><a href="#habits" class="small">Manage</a></div>
+    ${habits.length ? `<div class="habit-list">${habits.map(h => {
+      const on = !!h.checks[k], s = streak(h.checks);
+      return `<button class="habit-check ${on ? 'on' : ''}" data-action="toggle-habit" data-id="${h.id}" data-date="${k}" aria-pressed="${on}">
+        <span class="hc-box">${on ? icon('check') : ''}</span>
+        <span class="hc-name">${esc(h.name)}</span>
+        ${s ? `<span class="hc-streak">${icon('flame')}${s}</span>` : ''}
+      </button>`;
+    }).join('')}</div>` : `<button class="empty-btn" data-action="add-habit">${icon('plus')} Add your first habit</button>`}
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2>How do you feel?</h2>${mood ? `<a href="#journal" class="small" data-action="open-entry" data-date="${k}">Add a note</a>` : ''}</div>
+    <div class="moods mood-row">${MOODS.map(m => `<button class="mood ${mood === m.v ? 'on' : ''}" title="${m.l}" aria-label="${m.l}" data-action="quick-mood" data-mood="${m.v}" data-date="${k}">${m.e}</button>`).join('')}</div>
+  </div>
+
+  ${insight ? `<a class="card insight-card tone-${insight.tone}" href="#insights"><span class="f-icon">${insight.icon}</span><span>${insight.text.replace(/<a [^>]*>|<\/a>/g, '')}</span>${icon('right', 'chev')}</a>` : ''}
+
+  ${goals.length ? `<div class="card"><div class="card-head"><h2>Goals in focus</h2><a href="#goals" class="small">All goals</a></div><div class="stack">${goals.map(goalMini).join('')}</div></div>` : ''}`;
+};
+
+/* ---------- Progress hub ---------- */
+views.progress = () => {
+  const ratings = sortedRatings(), latest = ratings.at(-1), prev = ratings.at(-2);
+  const score = lifeScore(latest), prevScore = lifeScore(prev);
+  const active = state.goals.filter(g => !g.done);
+  const avgGoal = active.length ? active.reduce((s, g) => s + goalPct(g), 0) / active.length : null;
+  const n = nut(), wk = Object.keys(n.weight).sort(), w90 = wk.filter(d => d >= dkey(addDays(new Date(), -90)));
+  const wNow = wk.length ? n.weight[wk.at(-1)] : null;
+  const w30 = wk.filter(d => d <= dkey(addDays(new Date(), -30))).at(-1);
+  const wDelta = wNow != null && w30 ? r1(wNow - n.weight[w30]) : null;
+  const photoDays = typeof photoDates === 'function' ? photoDates() : [];
+  const last14 = lastNDays(14);
+  const habitRate = avg(state.habits.map(h => habitRateIn(h, last14)).filter(v => v != null));
+  const days30 = lastNDays(30), moods = days30.map(k => state.journal[k]?.mood ?? null);
+  const findings = analyze(90).findings.slice(0, 3);
+  const lastReview = Object.keys(state.reviews).filter(reviewHas).sort().at(-1);
+
+  const tile = (href, ic, label, value, sub) => `<a class="tile" href="${href}"><span class="tile-ic">${icon(ic)}</span><span class="tile-label">${label}</span><span class="tile-value">${value}</span><span class="tile-sub">${sub}</span></a>`;
+
+  return `
+  <div class="page-head"><div><h1>Progress</h1><p>Your goals, body, habits and life balance over time.</p></div></div>
+
+  <div class="tiles">
+    ${tile('#goals', 'target', 'Goals', avgGoal != null ? Math.round(avgGoal * 100) + '%' : '–', `${active.length} active`)}
+    ${tile('#habits', 'listcheck', 'Habits', habitRate != null ? Math.round(habitRate * 100) + '%' : '–', 'last 14 days')}
+    ${tile('#photos', 'person', 'Body', wNow != null ? `${wNow}<small> kg</small>` : '–', wDelta != null ? `${wDelta > 0 ? '+' : ''}${wDelta} kg / 30 d` : photoDays.length ? `${photoDays.length} photo sessions` : 'log weight')}
+    ${tile('#areas', 'compass', 'Life score', score != null ? `${round(score)}<small>/10</small>` : '–', score != null && prevScore != null ? `${score - prevScore >= 0 ? '▲' : '▼'} ${Math.abs(round(score - prevScore))} vs last` : 'do a check-in')}
+  </div>
+
+  ${findings.length ? `<div class="card"><div class="card-head"><h2>Insights</h2><a href="#insights" class="small">All insights</a></div>
+    <ul class="findings">${findings.map(f => `<li class="tone-${f.tone}"><span class="f-icon">${f.icon}</span><span>${f.text}</span></li>`).join('')}</ul></div>` : ''}
+
+  <div class="grid cols-2" style="margin-top:16px">
+    <div class="card">
+      <div class="card-head"><h2>Goals</h2><button class="btn sm" data-action="add-goal">${icon('plus')} New</button></div>
+      ${active.length ? `<div class="stack">${active.slice(0, 4).map(goalMini).join('')}</div>${active.length > 4 ? `<a href="#goals" class="small" style="display:inline-block;margin-top:10px">+ ${active.length - 4} more</a>` : ''}` : '<p class="muted small" style="margin:0">No active goals yet.</p>'}
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Body</h2><a href="#photos" class="small">Photos${photoDays.length ? ` (${photoDays.length})` : ''}</a></div>
+      ${w90.length >= 2 ? (() => {
+        const vals = w90.map(d => n.weight[d]);
+        return lineChart([{ name: 'Weight', color: 'var(--accent)', values: vals }], w90.map(d => fmtDate(d)), { min: Math.floor(Math.min(...vals) - 1), max: Math.ceil(Math.max(...vals) + 1), ticks: 4 });
+      })() : '<p class="muted small" style="margin:0">Log your weight a few times a week to see the trend.</p>'}
+      <div class="row" style="margin-top:10px"><button class="btn sm" data-action="today-weight">${icon('scale')} Log weight</button><button class="btn sm" data-action="ph-add">${icon('camera')} Add photos</button></div>
+    </div>
+
+    ${fold('Mood · 30 days', moods.some(v => v != null)
+      ? lineChart([{ name: 'Mood', color: 'var(--accent)', values: moods }], days30.map(k => fmtDate(k)), { min: 1, max: 5 })
+      : '<p class="muted small" style="margin:0">Rate your mood on the Today screen to see the trend.</p>')}
+
+    ${fold('Life balance', (latest ? radarChart(state.areas, [
+        ...(prev ? [{ scores: prev.scores, color: 'var(--muted)', fill: 0, dash: true }] : []),
+        { scores: latest.scores, color: 'var(--accent)', fill: 0.18 },
+      ]) : '<p class="muted small">Rate each area of your life from 1–10 to see your balance.</p>')
+      + `<a class="btn sm" href="#areas" style="margin-top:8px;display:inline-flex">Check in</a>`, { sub: latest ? `last ${fmtDate(latest.date)}` : '' })}
+  </div>
+
+  <div class="link-list card" style="margin-top:16px">
+    <a href="#review">${icon('calendar')}<span>Weekly review<br><span class="small muted">${lastReview ? `Last: week of ${fmtDate(lastReview)}${state.reviews[lastReview].rating ? ` · ${state.reviews[lastReview].rating}/10` : ''}` : 'Look back at your week'}</span></span>${icon('right', 'chev')}</a>
+    <a href="#insights">${icon('chart')}<span>All insights & charts<br><span class="small muted">Patterns, forecasts, weekday trends</span></span>${icon('right', 'chev')}</a>
+    <a href="#journal">${icon('book')}<span>Journal<br><span class="small muted">${journalStreak()} day streak</span></span>${icon('right', 'chev')}</a>
+  </div>`;
+};
+
+/* ---------- Actions ---------- */
+function weightForm(date) {
+  openForm({
+    title: `Weight · ${date === dkey() ? 'today' : fmtDate(date)}`,
+    fields: [{ name: 'kg', label: 'Weight (kg)', type: 'number', value: nut().weight[date] ?? latestWeight() ?? '' }],
+    submit: 'Save',
+    onSubmit: v => {
+      const kg = num(v.kg);
+      if (!kg || kg < 20 || kg > 400) return 'Enter your weight in kg';
+      nut().weight[date] = r1(kg); commit(); toast('Weight saved ✓');
+    },
+  });
+  const inp = $('#modal [name=kg]');
+  if (inp) { inp.setAttribute('inputmode', 'decimal'); inp.setAttribute('step', '0.1'); }
+}
+Object.assign(actions, {
+  'today-day': d => { todayDate = d.date > dkey() ? dkey() : d.date; render(); },
+  'today-scan': () => { foodDate = todayDate; openAddFood(todayDate, todayDate === dkey() ? defaultMeal() : 'snack'); startScan(); },
+  'today-food': () => { foodDate = todayDate; openAddFood(todayDate, todayDate === dkey() ? defaultMeal() : 'snack'); },
+  'today-water': () => { addDrink('water', 250, todayDate); commit(); navigator.vibrate?.(15); toast(`💧 +250 ml · ${fmtL(waterTotal(todayDate))}`); },
+  'today-weight': () => weightForm(location.hash === '#progress' ? dkey() : todayDate),
+  'today-photo': () => openAddPhotos(todayDate),
+  'today-journal': () => { journalDate = todayDate; location.hash = '#journal'; },
+});

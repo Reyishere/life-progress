@@ -676,20 +676,18 @@ views.food = () => {
             <div class="row"><span class="small muted num">${es.length ? fmtKcal(mt) + ' kcal' : ''}</span>
               ${es.length ? `<button class="icon-btn" title="Save as a meal for quick re-use" data-action="food-save-meal" data-id="${id}">☆</button>` : ''}
               <button class="btn sm" data-action="food-add" data-id="${id}">+ Add</button></div></div>
-          ${es.length ? es.map(e => `<div class="entry-row">
-              <div class="er-main"><span>${esc(e.name)}</span><span class="small muted num">${r1(e.grams)} g · P ${r1(e.protein)} · C ${r1(e.carbs)} · F ${r1(e.fat)}</span></div>
-              <span class="num">${fmtKcal(e.kcal)}</span>
-              <button class="icon-btn" title="Change amount" data-action="food-edit" data-id="${e.id}">✎</button>
-              <button class="icon-btn" title="Remove" data-action="food-del" data-id="${e.id}">✕</button>
-            </div>`).join('') : '<p class="muted small" style="margin:0">Nothing logged.</p>'}
+          ${es.length ? es.map(e => `<button class="entry-row" data-action="food-edit" data-id="${e.id}" title="Tap to change or remove">
+              <span class="er-main"><span>${esc(e.name)}</span><span class="small muted num">${r1(e.grams)} ${e.waterId ? 'ml' : 'g'} · P ${r1(e.protein)} · C ${r1(e.carbs)} · F ${r1(e.fat)}</span></span>
+              <span class="num er-kcal">${fmtKcal(e.kcal)}</span>
+            </button>`).join('') : '<p class="muted small" style="margin:0">Nothing logged.</p>'}
         </div>`;
       }).join('')}
       ${!entries.length && dayEntries(yest).length ? `<button class="btn" data-action="food-copy" data-date="${yest}">⧉ Copy everything from ${fmtDate(yest, { weekday: 'long' })}</button>` : ''}
     </div>
 
     <div class="stack">
-      <div class="card">
-        <div class="card-head"><h2>Last 7 days</h2><span class="small muted">kcal${t ? ` · target ${fmtKcal(t.kcal)}` : ''}</span></div>
+      <details class="card fold" ${isWide() ? 'open' : ''}>
+        <summary><h2>Last 7 days</h2><span class="small muted">kcal${t ? ` · target ${fmtKcal(t.kcal)}` : ''}</span><span class="spacer"></span>${icon('right', 'chev')}</summary><div class="fold-body">
         ${columnChart(days7.map(d => { const v = dayTotals(d).kcal; return { name: parseKey(d).toLocaleDateString(undefined, { weekday: 'narrow' }), value: v || null, label: true, title: `${fmtDate(d, { weekday: 'short', month: 'short', day: 'numeric' })}: ${fmtKcal(v)} kcal` }; }),
           { max: Math.max(t?.kcal * 1.25 || 0, ...days7.map(d => dayTotals(d).kcal), 1000), fmt: v => fmtKcal(v) })}
         ${(() => {
@@ -698,10 +696,10 @@ views.food = () => {
           const a = avg(logged.map(d => dayTotals(d).kcal)), ap = avg(logged.map(d => dayTotals(d).protein));
           return `<p class="small muted" style="margin:8px 0 0">Average on ${logged.length} logged day${logged.length > 1 ? 's' : ''}: <b>${fmtKcal(a)} kcal</b>, ${Math.round(ap)} g protein.</p>`;
         })()}
-      </div>
+      </div></details>
 
-      <div class="card">
-        <div class="card-head"><h2>Weight</h2>${wk.length >= 2 ? (() => { const d = n.weight[wk.at(-1)] - n.weight[wk[0]]; return `<span class="small ${d <= 0 ? 'up' : 'muted'}">${d > 0 ? '+' : ''}${r1(d)} kg since ${fmtDate(wk[0])}</span>`; })() : ''}</div>
+      <details class="card fold" ${isWide() ? 'open' : ''}>
+        <summary><h2>Weight</h2>${wk.length >= 2 ? (() => { const d = n.weight[wk.at(-1)] - n.weight[wk[0]]; return `<span class="small ${d <= 0 ? 'up' : 'muted'}">${d > 0 ? '+' : ''}${r1(d)} kg since ${fmtDate(wk[0])}</span>`; })() : `<span class="small muted">${wToday != null ? wToday + ' kg' : ''}</span>`}<span class="spacer"></span>${icon('right', 'chev')}</summary><div class="fold-body">
         <form id="weight-form" class="row" style="flex-wrap:nowrap">
           <input name="kg" type="number" step="0.1" min="20" max="400" placeholder="kg" value="${wToday ?? ''}" style="width:110px">
           <button class="btn" type="submit">${wToday != null ? 'Update' : 'Log'} ${k === today ? 'today' : fmtDate(k)}</button>
@@ -712,7 +710,7 @@ views.food = () => {
           return lineChart([{ name: 'Weight', color: 'var(--accent)', values: vals }], wk60.map(d => fmtDate(d)), { min: lo, max: hi, ticks: 4 });
         })() : '<p class="small muted" style="margin:0">Log your weight a few times a week (same time of day) to see the trend.</p>'}</div>
         <a href="#photos" class="small" style="display:inline-block;margin-top:10px">📸 Progress photos →</a>
-      </div>
+      </div></details>
     </div>
   </div>`;
 };
@@ -773,8 +771,10 @@ Object.assign(actions, {
   'food-edit': d => {
     const e = dayEntries(foodDate).find(x => x.id === d.id);
     openForm({
-      title: `Change amount: ${e.name}`,
-      fields: [{ name: 'grams', label: 'Amount (g)', type: 'number', value: e.grams },
+      title: e.name,
+      onDelete: () => { actions['food-del']({ id: e.id }); toast('Removed'); },
+      deleteLabel: 'Remove',
+      fields: [{ name: 'grams', label: `Amount (${e.waterId ? 'ml' : 'g'}) · ${fmtKcal(e.kcal)} kcal now`, type: 'number', value: e.grams },
         { name: 'meal', label: 'Meal', type: 'select', options: MEALS.map(([id, l]) => ({ value: id, label: l, selected: id === e.meal })) }],
       onSubmit: v => {
         const g = num(v.grams);

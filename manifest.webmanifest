@@ -15,7 +15,7 @@
   ],
   "shortcuts": [
     { "name": "Log food", "url": "./#food", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
-    { "name": "Habits", "url": "./#habits", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Today", "url": "./#today", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
     { "name": "AI Coach", "url": "./#coach", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }
