@@ -49,6 +49,10 @@ function normalize(s) {
     reviews: s.reviews && typeof s.reviews === 'object' ? s.reviews : {},
     coach: s.coach && Array.isArray(s.coach.messages) ? s.coach : { messages: [], snapshot: '', started: '' },
     photos: Array.isArray(s.photos) ? s.photos : [],
+    meta: { createdAt: dkey(), lastBackup: null, lastPhotoBackup: null, ...(s.meta || {}) },
+    activity: { sleep: {}, steps: {}, cardio: {}, goals: {}, ...(s.activity || {}) },
+    coachMemory: Array.isArray(s.coachMemory) ? s.coachMemory : [],
+    reports: s.reports && typeof s.reports === 'object' ? s.reports : {},
     nutrition: {
       profile: null, targets: null, foods: [], meals: [], log: {}, weight: {}, water: {}, waterGoal: null,
       ...(s.nutrition && typeof s.nutrition === 'object' ? s.nutrition : {}),
@@ -82,27 +86,43 @@ function goalPct(g) {
   if (t === s) return c === t ? 1 : 0;
   return clamp((c - s) / (t - s), 0, 1);
 }
-function streak(checks) {
-  let d = new Date();
-  if (!checks[dkey(d)]) d = addDays(d, -1);
-  let n = 0;
-  while (checks[dkey(d)]) { n++; d = addDays(d, -1); }
-  return n;
+// Habit logic (schedules, streaks, rates) lives in habits.js.
+
+/* ---------- Drafts & backups ---------- */
+const DRAFTS = 'lifeprogress.drafts';
+function getDraft(key) { try { return (JSON.parse(localStorage.getItem(DRAFTS)) || {})[key] ?? null; } catch { return null; } }
+function setDraft(key, val) {
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFTS)) || {};
+    if (val == null) delete d[key]; else d[key] = val;
+    localStorage.setItem(DRAFTS, JSON.stringify(d));
+  } catch { /* storage unavailable */ }
 }
-function bestStreak(checks) {
-  const keys = Object.keys(checks).filter(k => checks[k]).sort();
-  let best = 0, cur = 0, prev = null;
-  for (const k of keys) {
-    cur = prev && daysBetween(prev, k) === 1 ? cur + 1 : 1;
-    best = Math.max(best, cur); prev = k;
-  }
-  return best;
+function backupFile() {
+  const { photos: _photos, ...data } = state; // photos have their own backup (Physique page)
+  const blob = new Blob([JSON.stringify({ app: 'life-progress', exported: new Date().toISOString(), ...data }, null, 2)], { type: 'application/json' });
+  return { blob, name: `life-progress-backup-${dkey()}.json` };
 }
-function rate30(h) {
-  const days = lastNDays(30).filter(k => k >= (h.created || '0000'));
-  if (!days.length) return 0;
-  return days.filter(k => h.checks[k]).length / days.length;
+function downloadBlob(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
+function canShareFiles() {
+  try { return !!navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.json', { type: 'application/json' })] }); } catch { return false; }
+}
+function markBackedUp() { state.meta.lastBackup = dkey(); commit(); toast('Backup saved ✓'); }
+// Days since the last backup (or since first use), for the reminder on Today.
+function backupDue() {
+  const hasData = state.habits.length || state.goals.length || Object.keys(state.journal).length || Object.keys(state.nutrition?.log || {}).length;
+  if (!hasData) return null;
+  const since = daysBetween(state.meta.lastBackup || state.meta.createdAt || dkey(), dkey());
+  return since >= 30 ? since : null;
+}
+// Ask the browser to protect our storage from automatic cleanup (installed apps usually get it).
+navigator.storage?.persisted?.().then(p => p || navigator.storage.persist()).catch(() => {});
 const journalHas = k => { const j = state.journal[k]; return j && (j.mood || (j.text || '').trim()); };
 function journalStreak() {
   let d = new Date();
@@ -139,10 +159,15 @@ function fieldHtml(f) {
     input = `<select id="${id}" name="${f.name}">${f.options.map(o => `<option value="${esc(o.value)}" ${o.selected || o.value === f.value ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`;
   } else if (f.type === 'textarea') {
     input = `<textarea id="${id}" name="${f.name}" rows="3" placeholder="${esc(f.placeholder || '')}">${esc(f.value)}</textarea>`;
+  } else if (f.type === 'days') {
+    // weekday picker chips (Mon = 0 … Sun = 6), several can be selected
+    const sel = f.value || [];
+    return `<div class="field" id="${id}" ${f.hidden ? 'hidden' : ''}><span>${esc(f.label)}</span><div class="day-pick">${['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map((d, i) =>
+      `<label><input type="checkbox" name="${f.name}" value="${i}" ${sel.includes(i) ? 'checked' : ''}><span>${d}</span></label>`).join('')}</div></div>`;
   } else {
-    input = `<input id="${id}" name="${f.name}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}" ${f.type === 'number' ? 'step="any"' : ''} placeholder="${esc(f.placeholder || '')}" ${req}>`;
+    input = `<input id="${id}" name="${f.name}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}" ${f.type === 'number' ? 'step="any" inputmode="decimal"' : ''} placeholder="${esc(f.placeholder || '')}" ${req}>`;
   }
-  return `<label class="field" for="${id}"><span>${esc(f.label)}</span>${input}</label>`;
+  return `<label class="field" for="${id}" ${f.hidden ? 'hidden' : ''} data-field="${f.name}"><span>${esc(f.label)}</span>${input}${f.hint ? `<small class="muted">${esc(f.hint)}</small>` : ''}</label>`;
 }
 
 function openForm({ title, fields, submit = 'Save', onSubmit, onDelete = null, deleteLabel = 'Delete' }) {
@@ -162,7 +187,11 @@ function openForm({ title, fields, submit = 'Save', onSubmit, onDelete = null, d
     e.preventDefault();
     const fd = new FormData(form);
     const values = {};
-    for (const [k, v] of fd.entries()) values[k] = typeof v === 'string' ? v.trim() : v;
+    for (const [k, v] of fd.entries()) {
+      const val = typeof v === 'string' ? v.trim() : v;
+      // repeated names (e.g. weekday checkboxes) become arrays
+      if (k in values) values[k] = [].concat(values[k], val); else values[k] = val;
+    }
     const err = onSubmit(values);
     if (err) { toast(err); return; }
     dlg.close();
@@ -293,37 +322,14 @@ views.goals = () => {
   ${done.length ? `<div class="section-title">Achieved 🎉 (${done.length})</div><div class="grid cols-2">${done.map(card).join('')}</div>` : ''}`;
 };
 
-views.habits = () => {
-  const today = dkey();
-  const days = lastNDays(14);
-  const head = `<div class="days">${days.map(k => `<span class="day-head">${parseKey(k).toLocaleDateString(undefined, { weekday: 'narrow' })}<br>${parseKey(k).getDate()}</span>`).join('')}</div>`;
-  return `
-  <div class="page-head">
-    <div><h1>Habits</h1><p>Small daily actions compound. Tap a square to check off a day.</p></div>
-    <button class="btn primary" data-action="add-habit">+ New habit</button>
-  </div>
-  ${state.habits.length ? `<div class="card">
-    <div class="habit-row" style="padding-top:0"><span class="muted small">Habit</span>${head}<span class="muted small streak">Streak</span></div>
-    ${state.habits.map(h => {
-      const a = areaOf(h.areaId);
-      return `<div class="habit-row">
-        <div>
-          <div class="row"><b>${esc(h.name)}</b>
-            <button class="icon-btn" title="Edit" data-action="edit-habit" data-id="${h.id}">✎</button>
-            <button class="icon-btn" title="Delete" data-action="del-habit" data-id="${h.id}">🗑</button></div>
-          <div class="row small muted" style="margin-top:2px">${areaChip(h.areaId)} ${Math.round(rate30(h) * 100)}% last 30d · best ${bestStreak(h.checks)}</div>
-        </div>
-        <div class="days">${days.map(k => `<button class="day ${h.checks[k] ? 'on' : ''} ${k === today ? 'today' : ''}" style="${h.checks[k] ? `background:${esc(a.color)}` : ''}" title="${fmtDate(k, { weekday: 'short', month: 'short', day: 'numeric' })}" data-action="toggle-habit" data-id="${h.id}" data-date="${k}">${h.checks[k] ? '✓' : ''}</button>`).join('')}</div>
-        <div class="streak">🔥 <b>${streak(h.checks)}</b> ${streak(h.checks) === 1 ? 'day' : 'days'}</div>
-      </div>`;
-    }).join('')}
-  </div>` : `<div class="card empty">No habits yet. Ideas: “Drink 2L water”, “Read 20 pages”, “Walk 8k steps”, “No phone after 22:00”.</div>`}`;
-};
 
 let journalDate = dkey();
 let journalQuery = '';
 views.journal = () => {
-  const e = state.journal[journalDate] || {};
+  const saved = state.journal[journalDate] || {};
+  const draft = getDraft('j:' + journalDate);
+  const e = draft != null ? { ...saved, text: draft } : saved;
+  const hasDraft = draft != null && draft !== (saved.text || '');
   const entries = Object.keys(state.journal).filter(journalHas).sort().reverse()
     .filter(k => !journalQuery || (state.journal[k].text || '').toLowerCase().includes(journalQuery.toLowerCase()));
   return `
@@ -339,6 +345,7 @@ views.journal = () => {
       <div class="moods">${MOODS.map(m => `<label><input type="radio" name="mood" value="${m.v}" ${e.mood === m.v ? 'checked' : ''}><span class="mood ${e.mood === m.v ? 'on' : ''}" title="${m.l}" style="display:grid;place-items:center">${m.e}</span></label>`).join('')}</div>
       <label class="field"><span>What happened? What are you grateful for? What did you learn?</span>
         <textarea name="text" rows="8" placeholder="Write freely…">${esc(e.text || '')}</textarea></label>
+      ${hasDraft ? '<p class="small draft-note" style="margin:0">✎ Draft restored. Tap <b>Save entry</b> to keep it.</p>' : ''}
       <div class="row"><button class="btn primary" type="submit">Save entry</button>
         ${journalHas(journalDate) ? `<button type="button" class="btn ghost danger" data-action="del-entry">Delete</button>` : ''}</div>
     </form>
@@ -361,8 +368,11 @@ views.journal.after = () => {
     const text = String(fd.get('text') || '').trim();
     if (!mood && !text) { toast('Pick a mood or write something first'); return; }
     state.journal[journalDate] = { mood, text, updated: Date.now() };
+    setDraft('j:' + journalDate, null);
     commit(); toast('Entry saved ✓');
   });
+  // Auto-save the text as a draft while typing, so it survives closing the app.
+  form.querySelector('textarea[name=text]').addEventListener('input', e => setDraft('j:' + journalDate, e.target.value));
   $('#j-date').addEventListener('change', e => { if (e.target.value) { journalDate = e.target.value; render(); } });
   $('#j-search').addEventListener('input', e => {
     journalQuery = e.target.value;
@@ -429,16 +439,7 @@ const DOW_LONG = ['Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', '
 const fmtNum = v => Math.abs(v) >= 100 ? String(Math.round(v)) : String(round(v, 1));
 const trunc = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
 const pct = v => v == null ? '–' : Math.round(v * 100) + '%';
-const habitExists = (h, k) => (h.created || '0000') <= k;
 
-function habitRateOn(k) {
-  const hs = state.habits.filter(h => habitExists(h, k));
-  return hs.length ? hs.filter(h => h.checks[k]).length / hs.length : null;
-}
-function habitRateIn(h, days) {
-  const d = days.filter(k => habitExists(h, k));
-  return d.length ? d.filter(k => h.checks[k]).length / d.length : null;
-}
 
 function goalForecast(g) {
   const today = dkey();
@@ -484,8 +485,8 @@ function analyze(N) {
 
   // 1. Habit ↔ mood: average mood on days a habit was done vs skipped
   const moodHabit = state.habits.map(h => {
-    const ds = moodDays.filter(k => habitExists(h, k));
-    const on = ds.filter(k => h.checks[k]).map(mood), off = ds.filter(k => !h.checks[k]).map(mood);
+    const ds = moodDays.filter(k => hDue(h, k));
+    const on = ds.filter(k => hDone(h, k)).map(mood), off = ds.filter(k => !hDone(h, k)).map(mood);
     if (on.length < 3 || off.length < 3) return null;
     return { h, on: avg(on), off: avg(off), diff: avg(on) - avg(off), nOn: on.length, nOff: off.length };
   }).filter(Boolean).sort((a, b) => b.diff - a.diff);
@@ -512,7 +513,7 @@ function analyze(N) {
   const last14 = lastNDays(14), prev14 = lastNDays(28).slice(0, 14);
   const habits = state.habits.map(h => ({
     h, rate: habitRateIn(h, days), recent: habitRateIn(h, last14), before: habitRateIn(h, prev14),
-    streak: streak(h.checks), best: bestStreak(h.checks),
+    streak: streak(h), best: bestStreak(h),
   }));
 
   // 5. Goals
@@ -602,6 +603,7 @@ function analyze(N) {
 
   if (typeof nutritionFindings === 'function') nutritionFindings(days, add);
   if (typeof photoFindings === 'function') photoFindings(days, add);
+  if (typeof activityFindings === 'function') activityFindings(days, add);
 
   F.sort((a, b) => b.weight - a.weight);
   return { days, moodDays, moodHabit, weekday, weeks, habits, goals, areas, findings: F };
@@ -771,11 +773,14 @@ function weekSummary(wk) {
   const elapsed = days.filter(k => k <= today);
   // Habits: count only days that have passed and on which the habit existed
   const habits = state.habits.map(h => {
-    const counted = elapsed.filter(k => k >= (h.created || '0000'));
-    const done = days.filter(k => h.checks[k]).length;
-    return { h, done, possible: counted.length };
+    const done = days.filter(k => hDone(h, k)).length;
+    const s = hSched(h);
+    const possible = s.type === 'weekly'
+      ? (days.some(k => habitExists(h, k)) ? s.times : 0)
+      : elapsed.filter(k => hDue(h, k)).length;
+    return { h, done: s.type === 'weekly' ? Math.min(done, s.times) : done, possible };
   });
-  const hDone = habits.reduce((s, x) => s + x.done, 0), hPossible = habits.reduce((s, x) => s + x.possible, 0);
+  const doneSum = habits.reduce((s, x) => s + x.done, 0), hPossible = habits.reduce((s, x) => s + x.possible, 0);
   // Goals: progress logged during the week
   const goals = state.goals.map(g => {
     const log = (g.log || []).filter(l => l.date <= last);
@@ -793,14 +798,16 @@ function weekSummary(wk) {
   const moodAvg = moodVals.length ? moodVals.reduce((a, b) => a + b, 0) / moodVals.length : null;
   const entries = days.filter(journalHas).length;
   const checkins = state.ratings.filter(r => r.date >= first && r.date <= last);
-  return { days, habits, hDone, hPossible, goals, achieved, moods, moodAvg, entries, checkins, elapsed: elapsed.length };
+  return { days, habits, hDone: doneSum, hPossible, goals, achieved, moods, moodAvg, entries, checkins, elapsed: elapsed.length };
 }
 
 views.review = () => {
   const wk = reviewWeek, thisWeek = weekStart();
   const days = weekDays(wk);
   const s = weekSummary(wk);
-  const r = state.reviews[wk] || {};
+  const rDraft = getDraft('r:' + wk);
+  const r = { ...(state.reviews[wk] || {}), ...(rDraft || {}) };
+  const hasRDraft = !!rDraft && REVIEW_PROMPTS.some(p => (rDraft[p.name] || '') !== (state.reviews[wk]?.[p.name] || ''));
   const isCurrent = wk === thisWeek, isFuture = wk > thisWeek;
   const range = `${fmtDate(days[0])} – ${fmtDate(days[6], { month: 'short', day: 'numeric', year: 'numeric' })}`;
   const prevWk = dkey(addDays(parseKey(wk), -7)), nextWk = dkey(addDays(parseKey(wk), 7));
@@ -839,7 +846,7 @@ views.review = () => {
             const a = areaOf(h.areaId);
             return `<div class="week-row">
               <span class="ellipsis">${esc(h.name)}</span>
-              ${days.map(k => `<span class="wday ${h.checks[k] ? 'on' : ''} ${k > dkey() ? 'future' : ''}" style="${h.checks[k] ? `background:${esc(a.color)}` : ''}">${h.checks[k] ? '✓' : ''}</span>`).join('')}
+              ${days.map(k => { const on = hDone(h, k); return `<span class="wday ${on ? 'on' : ''} ${k > dkey() ? 'future' : ''} ${!on && !hDue(h, k) ? 'rest' : ''}" style="${on ? `background:${esc(a.color)}` : ''}">${on ? '✓' : ''}</span>`; }).join('')}
               <span class="small muted" style="text-align:right">${done}/${possible}</span>
             </div>`;
           }).join('')}` : '<p class="muted small">No habits tracked yet.</p>'}
@@ -883,6 +890,7 @@ views.review = () => {
         <div class="rating">${Array.from({ length: 10 }, (_, i) => i + 1).map(v => `<label><input type="radio" name="rating" value="${v}" ${r.rating === v ? 'checked' : ''}><span>${v}</span></label>`).join('')}</div>
       </div>
       ${REVIEW_PROMPTS.map(p => `<label class="field"><span>${esc(p.label)}</span><textarea name="${p.name}" rows="4" placeholder="${esc(p.ph)}">${esc(r[p.name] || '')}</textarea></label>`).join('')}
+      ${hasRDraft ? '<p class="small draft-note" style="margin:0">✎ Draft restored. Tap <b>Save review</b> to keep it.</p>' : ''}
       ${(() => { const pf = state.reviews[prevWk]?.focus; return pf ? `<div class="callout small"><b>Last week you planned to focus on:</b><p style="margin:4px 0 0;white-space:pre-wrap">${esc(pf)}</p></div>` : ''; })()}
       <div class="row"><button class="btn primary" type="submit">Save review</button>
         ${reviewHas(wk) ? '<button type="button" class="btn ghost danger" data-action="del-review">Delete</button>' : ''}</div>`}
@@ -910,24 +918,39 @@ views.review.after = () => {
     const data = { rating: num(fd.get('rating')) };
     REVIEW_PROMPTS.forEach(p => { data[p.name] = String(fd.get(p.name) || '').trim(); });
     if (!data.rating && !REVIEW_PROMPTS.some(p => data[p.name])) { toast('Rate the week or answer a prompt first'); return; }
-    state.reviews[reviewWeek] = { ...data, updated: Date.now() };
+    state.reviews[reviewWeek] = { ...(state.reviews[reviewWeek] || {}), ...data, updated: Date.now() }; // keeps coach feedback
+    setDraft('r:' + reviewWeek, null);
     commit(); toast('Weekly review saved ✓');
+  });
+  // Auto-save answers as a draft while typing.
+  form.addEventListener('input', e => {
+    if (e.target.tagName !== 'TEXTAREA') return;
+    const fd = new FormData(form), d = {};
+    REVIEW_PROMPTS.forEach(p => { d[p.name] = String(fd.get(p.name) || ''); });
+    setDraft('r:' + reviewWeek, d);
   });
 };
 
 views.settings = () => {
   const count = `${state.goals.length} goals · ${state.habits.length} habits · ${Object.keys(state.journal).length} journal entries · ${state.ratings.length} check-ins · ${Object.keys(state.reviews).length} weekly reviews`;
+  const lb = state.meta?.lastBackup, ago = lb ? daysBetween(lb, dkey()) : null;
   return `
-  <div class="page-head"><div><h1>Your data</h1><p>Everything is stored privately in this browser on this device. Nothing is sent anywhere.</p></div></div>
+  <div class="page-head"><div><h1>Your data</h1><p>Everything is saved automatically, privately on this device. Nothing is uploaded.</p></div></div>
   <div class="grid cols-2" style="align-items:start">
     <div class="card stack">
       <h2>Backup</h2>
       <p class="muted small" style="margin:0">${count}</p>
-      <p class="small" style="margin:0">Export a backup file regularly — clearing your browser data would erase your progress. You can also use the backup to move your data to another computer.</p>
+      <p class="small" style="margin:0">Last backup: <b>${lb ? (ago === 0 ? 'today' : `${ago} day${ago === 1 ? '' : 's'} ago`) : 'never'}</b>. Back up about once a month and keep the file somewhere safe (e.g. Google Drive). Uninstalling the app or clearing site data would erase your progress.</p>
       <div class="row">
-        <button class="btn primary" data-action="export">⬇ Export backup</button>
-        <label class="btn" style="cursor:pointer">⬆ Import backup<input type="file" id="import-file" accept="application/json,.json" hidden></label>
+        ${canShareFiles() ? '<button class="btn primary" data-action="export-share">📤 Back up to Drive / email…</button>' : ''}
+        <button class="btn ${canShareFiles() ? '' : 'primary'}" data-action="export">⬇ Download backup</button>
+        <label class="btn" style="cursor:pointer">⬆ Restore backup<input type="file" id="import-file" accept="application/json,.json" hidden></label>
       </div>
+      <p class="small muted" style="margin:0">Progress photos have their own backup on the Physique page.</p>
+    </div>
+    <div class="card stack">
+      <h2>Storage protection</h2>
+      <p class="small" style="margin:0" id="persist-status">Checking…</p>
     </div>
     <div class="card stack">
       <h2>Start over</h2>
@@ -937,6 +960,13 @@ views.settings = () => {
   </div>`;
 };
 views.settings.after = () => {
+  const ps = $('#persist-status');
+  if (navigator.storage?.persisted) {
+    navigator.storage.persisted().then(p => {
+      ps.innerHTML = p ? '✅ <b>Protected.</b> Android won’t delete this app’s data to free up space.'
+        : '⚠ Not protected yet. Install the app to your home screen (Chrome usually protects installed apps automatically).';
+    }).catch(() => { ps.textContent = 'Unknown in this browser.'; });
+  } else ps.textContent = 'Not supported in this browser.';
   $('#import-file').addEventListener('change', async e => {
     const file = e.target.files[0];
     if (!file) return;
@@ -981,23 +1011,6 @@ function goalForm(g) {
   });
 }
 
-function habitForm(h) {
-  const isNew = !h;
-  openForm({
-    title: isNew ? 'New habit' : 'Edit habit',
-    submit: isNew ? 'Create habit' : 'Save',
-    fields: [
-      { name: 'name', label: 'Habit', value: h?.name, placeholder: 'e.g. Meditate 10 minutes', required: true },
-      { name: 'areaId', label: 'Life area', type: 'select', options: areaOptions(h?.areaId ?? '') },
-    ],
-    onSubmit: v => {
-      if (!v.name) return 'Give your habit a name';
-      if (isNew) state.habits.push({ id: uid(), name: v.name, areaId: v.areaId, created: dkey(), checks: {} });
-      else Object.assign(h, { name: v.name, areaId: v.areaId });
-      commit(); toast(isNew ? 'Habit added ✓' : 'Habit updated');
-    },
-  });
-}
 
 function areaForm(a) {
   const isNew = !a;
@@ -1055,14 +1068,6 @@ const actions = {
       },
     });
   },
-  'add-habit': () => habitForm(),
-  'edit-habit': d => habitForm(findHabit(d.id)),
-  'del-habit': d => { const h = findHabit(d.id); if (h && confirm(`Delete habit “${h.name}” and its history?`)) { state.habits = state.habits.filter(x => x !== h); commit(); } },
-  'toggle-habit': d => {
-    const h = findHabit(d.id);
-    if (h.checks[d.date]) delete h.checks[d.date]; else h.checks[d.date] = true;
-    commit();
-  },
   'quick-mood': d => {
     const k = d.date || dkey();
     navigator.vibrate?.(15);
@@ -1074,7 +1079,7 @@ const actions = {
     if (location.hash !== '#journal') location.hash = '#journal';
     else { render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
   },
-  'del-entry': () => { if (confirm('Delete this journal entry?')) { delete state.journal[journalDate]; commit(); } },
+  'del-entry': () => { if (confirm('Delete this journal entry?')) { delete state.journal[journalDate]; setDraft('j:' + journalDate, null); commit(); } },
   'save-rating': () => {
     const scores = {};
     $$('input[type=range][data-area]').forEach(i => { scores[i.dataset.area] = +i.value; });
@@ -1090,13 +1095,16 @@ const actions = {
   'add-area': () => areaForm(),
   'edit-area': d => areaForm(state.areas.find(a => a.id === d.id)),
   'export': () => {
-    const { photos: _photos, ...data } = state; // photos have their own backup (Physique page)
-    const blob = new Blob([JSON.stringify({ app: 'life-progress', exported: new Date().toISOString(), ...data }, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `life-progress-backup-${dkey()}.json`;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    const { blob, name } = backupFile();
+    downloadBlob(blob, name);
+    markBackedUp();
+  },
+  'export-share': async () => {
+    const { blob, name } = backupFile();
+    try {
+      await navigator.share({ files: [new File([blob], name, { type: 'application/json' })], title: 'Life Progress backup' });
+      markBackedUp();
+    } catch (e) { if (e.name !== 'AbortError') { downloadBlob(blob, name); markBackedUp(); } }
   },
   'reset': () => {
     if (confirm('Delete ALL your data? This cannot be undone. Consider exporting a backup first.')) {

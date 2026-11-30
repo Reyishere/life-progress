@@ -264,6 +264,65 @@ For each distinct food or drink, return one item with: a short name in the user'
 If no amount is given, assume a typical adult portion in a Czech household or restaurant. Split composite dishes into their main parts when that is more accurate (e.g. svíčková: sauce, beef, knedlíky).
 In "note", say in one short sentence which assumptions matter most (portion sizes, cooking fat). If the text is not about food, return no items and explain in the note.`;
 
+function aiItemsHtml() {
+  const c = addCtx, items = c.ai?.items || [];
+  if (!items.length) return '';
+  return `<div class="food-list">${items.map((it, i) => `<label class="ai-item"><input type="checkbox" data-fa-ai="on" data-i="${i}" ${it.on ? 'checked' : ''}>
+      <span class="fr-name">${esc(it.name)}</span>
+      <input type="number" class="grams-in" data-fa-ai="grams" data-i="${i}" value="${it.grams}" min="1" step="any" aria-label="grams"><span class="muted small">g</span>
+      <span class="fr-meta" id="fa-ai-m${i}">${fmtKcal(it.kcal)} kcal · P ${it.protein} · C ${it.carbs} · F ${it.fat}</span></label>`).join('')}</div>
+    <p class="small muted" style="margin:0">${esc(c.ai.note || '')}</p>
+    <div class="row"><button type="button" class="btn primary" data-fa="ai-add">Add selected</button><span class="muted small" id="fa-ai-total"></span></div>`;
+}
+
+const PHOTO_PROMPT = ESTIMATE_PROMPT + `
+The user sends a PHOTO of their meal (and maybe a short note, which overrides what you see). Identify every visible food and drink. Estimate grams from visual cues: plate size (a standard dinner plate is ~26 cm), cutlery, packaging, typical portions. Account for visible cooking fat, sauces and dressings. If you're unsure what something is, pick the most likely option and say so in the note.`;
+const LABEL_PROMPT = `You read nutrition labels from photos of food packaging (often Czech: "Výživové údaje", "Energetická hodnota", "Bílkoviny", "Sacharidy", "Tuky").
+Return the values PER 100 g (or per 100 ml). If only per-serving values are shown, convert to per 100 g using the serving size. Energy in kcal (if only kJ is shown, divide by 4.184).
+name: the product name if visible, otherwise a short description in the label's language. brand: if visible, else "". serving_g: the stated serving/portion size in grams, or 0 if none.
+readable: false if the label isn't readable; then explain in note. note: one short sentence about anything uncertain.`;
+const LABEL_SCHEMA = {
+  type: 'object',
+  properties: {
+    name: { type: 'string' }, brand: { type: 'string' },
+    kcal: { type: 'number' }, protein: { type: 'number' }, carbs: { type: 'number' }, fat: { type: 'number' },
+    serving_g: { type: 'number' }, readable: { type: 'boolean' }, note: { type: 'string' },
+  },
+  required: ['name', 'brand', 'kcal', 'protein', 'carbs', 'fat', 'serving_g', 'readable', 'note'],
+  additionalProperties: false,
+};
+async function photoContent(blob, text) {
+  const img = await resizeImage(blob, 1024, 0.8); // keeps cost and upload size small
+  return [
+    { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await blobToB64(img.blob) } },
+    { type: 'text', text },
+  ];
+}
+async function estimateMealPhoto(blob, note) {
+  const msg = await callClaude({
+    system: PHOTO_PROMPT,
+    messages: [{ role: 'user', content: await photoContent(blob, note ? `My note: ${note}` : 'Estimate this meal.') }],
+    onText: () => {}, effort: 'medium',
+    format: { type: 'json_schema', schema: MEAL_SCHEMA },
+  });
+  if (msg.stop_reason === 'refusal') throw new Error('The AI declined to analyze this photo.');
+  const data = JSON.parse(textOf(msg.content));
+  return {
+    note: data.note,
+    items: data.items.map(it => ({ ...it, grams: Math.max(1, Math.round(it.grams)), kcal: Math.round(it.kcal), protein: r1(it.protein), carbs: r1(it.carbs), fat: r1(it.fat), on: true })),
+  };
+}
+async function readLabelPhoto(blob) {
+  const msg = await callClaude({
+    system: LABEL_PROMPT,
+    messages: [{ role: 'user', content: await photoContent(blob, 'Read this nutrition label.') }],
+    onText: () => {}, effort: 'low',
+    format: { type: 'json_schema', schema: LABEL_SCHEMA },
+  });
+  if (msg.stop_reason === 'refusal') throw new Error('The AI declined to read this photo.');
+  return JSON.parse(textOf(msg.content));
+}
+
 async function estimateMeal(text) {
   const msg = await callClaude({
     system: ESTIMATE_PROMPT,
@@ -373,7 +432,7 @@ async function toggleTorch() {
 /* ---------- Add-food dialog ---------- */
 let addCtx = null;
 function openAddFood(date, meal) {
-  addCtx = { date, meal, tab: 'mine', q: '', sq: '', results: null, status: '', busy: false, sel: null, aiText: '', ai: null, aiErr: '', scan: false, stream: null, manualBarcode: '', manualNote: '' };
+  addCtx = { date, meal, tab: 'mine', q: '', sq: '', results: null, status: '', busy: false, sel: null, aiText: '', ai: null, aiErr: '', scan: false, stream: null, manualBarcode: '', manualNote: '', photoMode: 'meal', photoBlob: null, photoUrl: '', pnote: '' };
   renderAdd();
   const d = $('#modal');
   if (!d.open) d.showModal();
@@ -408,21 +467,32 @@ function tabBody() {
     <div class="food-list">${c.busy ? '<p class="muted small">Searching Open Food Facts…</p>' : c.status ? `<p class="muted small">${esc(c.status)}</p>` : ''}
       ${(c.results || []).map((f, i) => foodRow(f, `data-fa="pick" data-src="res" data-id="${i}"`)).join('')}</div>
     <p class="small muted" style="margin:0">Data from <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>, a free community database. Check values against the label.</p>`;
+  const noKey = `<p>AI features use your AI Coach key. <a href="#coach" data-fa="close">Set up the AI Coach</a> first.</p>`;
+  const err = c.aiErr ? `<p class="small" style="color:var(--bad);margin:0">${esc(c.aiErr)}</p>` : '';
   if (c.tab === 'ai') {
-    if (!getKey()) return `<p>AI estimates use your AI Coach key. <a href="#coach" data-fa="close">Set up the AI Coach</a> first.</p>`;
-    const items = c.ai?.items || [];
+    if (!getKey()) return noKey;
     return `<textarea id="fa-ai" rows="3" placeholder="e.g. svíčková se 4 knedlíky a malé pivo, or: 2 eggs, toast with butter, coffee with milk">${esc(c.aiText)}</textarea>
       <div><button type="button" class="btn primary" data-fa="estimate" ${c.busy ? 'disabled' : ''}>${c.busy ? 'Estimating…' : '✦ Estimate'}</button></div>
-      ${c.aiErr ? `<p class="small" style="color:var(--bad);margin:0">${esc(c.aiErr)}</p>` : ''}
-      ${items.length ? `<div class="food-list">${items.map((it, i) => `<label class="ai-item"><input type="checkbox" data-fa-ai="on" data-i="${i}" ${it.on ? 'checked' : ''}>
-          <span class="fr-name">${esc(it.name)}</span>
-          <input type="number" class="grams-in" data-fa-ai="grams" data-i="${i}" value="${it.grams}" min="1" step="any" aria-label="grams"><span class="muted small">g</span>
-          <span class="fr-meta" id="fa-ai-m${i}">${fmtKcal(it.kcal)} kcal · P ${it.protein} · C ${it.carbs} · F ${it.fat}</span></label>`).join('')}</div>
-        <p class="small muted" style="margin:0">${esc(c.ai.note || '')}</p>
-        <div class="row"><button type="button" class="btn primary" data-fa="ai-add">Add selected</button><span class="muted small" id="fa-ai-total"></span></div>` : ''}`;
+      ${err}${aiItemsHtml()}`;
+  }
+  if (c.tab === 'photo') {
+    if (!getKey()) return noKey;
+    const label = c.photoMode === 'label';
+    return `<div class="tabs" style="margin:0">
+        <button type="button" class="tab ${!label ? 'active' : ''}" data-fa="pmode" data-id="meal">🍽 Meal on a plate</button>
+        <button type="button" class="tab ${label ? 'active' : ''}" data-fa="pmode" data-id="label">📄 Nutrition label</button></div>
+      <label class="ph-pick">${c.photoUrl ? `<img src="${c.photoUrl}" alt="">` : `<span>${icon('camera')}<br>Tap to take or choose a photo</span>`}<input type="file" accept="image/*" id="fa-photo" hidden></label>
+      ${label
+        ? `<p class="small muted" style="margin:0">Photograph the nutrition table on the package, ideally the “per 100 g” column. The product is saved to My foods${c.manualBarcode ? ` with barcode ${esc(c.manualBarcode)}, so scanning finds it next time` : ''}.</p>`
+        : `<input id="fa-pnote" placeholder="Optional details: “200 g rice”, “fried in butter”, “I ate half”" value="${esc(c.pnote || '')}">`}
+      <div><button type="button" class="btn primary" data-fa="analyze" ${!c.photoBlob || c.busy ? 'disabled' : ''}>${c.busy ? 'Analyzing…' : label ? '✦ Read label' : '✦ Estimate meal'}</button></div>
+      ${err}${!label ? aiItemsHtml() : ''}
+      <p class="small muted" style="margin:0">The photo is sent to the AI only to analyze it and isn’t stored by the app. About 1–2 cents per photo.</p>`;
   }
   // manual
-  return `${c.manualNote ? `<p class="callout small" style="margin:0">${esc(c.manualNote)}</p>` : ''}<form id="fa-manual" class="stack" novalidate>
+  return `${c.manualNote ? `<p class="callout small" style="margin:0">${esc(c.manualNote)}</p>` : ''}
+    ${c.manualBarcode && getKey() ? `<button type="button" class="btn" data-fa="to-label">📄 Read the label with AI instead</button>` : ''}
+    <form id="fa-manual" class="stack" novalidate>
       <label class="field"><span>Food name</span><input name="name" required placeholder="e.g. Grandma’s goulash"></label>
       <div class="field-row"><label class="field"><span>Amount eaten (g)</span><input name="grams" type="number" step="any" value="100"></label>
         <label class="field"><span>Calories (kcal)</span><input name="kcal" type="number" step="any"></label></div>
@@ -462,7 +532,7 @@ const calcHtml = m => `<b>${fmtKcal(m.kcal)} kcal</b><span>Protein ${m.protein} 
 
 function renderAdd() {
   const c = addCtx;
-  const tabs = [['mine', 'My foods'], ['search', 'Search'], ['ai', '✦ Describe (AI)'], ['manual', 'Manual']];
+  const tabs = [['mine', 'My foods'], ['search', 'Search'], ['photo', '📷 Photo (AI)'], ['ai', '✦ Describe (AI)'], ['manual', 'Manual']];
   $('#modal').innerHTML = `<div class="form food-dialog">
     <div class="row" style="flex-wrap:nowrap"><h2>Add to ${esc(mealName(c.meal))}</h2><span class="muted small">${c.date === dkey() ? 'today' : fmtDate(c.date)}</span><span class="spacer"></span>
       <button type="button" class="icon-btn" data-fa="close" aria-label="Close">✕</button></div>
@@ -519,6 +589,9 @@ async function addDialogClick(e) {
   if (a === 'del-food') { if (confirm('Remove this food from My foods? Diary entries stay.')) { n.foods = n.foods.filter(x => x.id !== el.dataset.id); save(); $('#fa-list').innerHTML = mineListHtml(); } return; }
   if (a === 'search') { runSearch(); return; }
   if (a === 'estimate') { runEstimate(); return; }
+  if (a === 'pmode') { c.photoMode = el.dataset.id; c.aiErr = ''; c.ai = null; renderAdd(); return; }
+  if (a === 'to-label') { c.tab = 'photo'; c.photoMode = 'label'; c.manualNote = ''; renderAdd(); return; }
+  if (a === 'analyze') { runPhoto(); return; }
   if (a === 'ai-add') {
     const items = c.ai.items.filter(i => i.on);
     if (!items.length) { toast('Select at least one item'); return; }
@@ -559,9 +632,45 @@ async function runEstimate() {
   }
   c.busy = false; renderAdd();
 }
+async function runPhoto() {
+  const c = addCtx;
+  if (!c?.photoBlob) return;
+  c.pnote = ($('#fa-pnote')?.value || '').trim();
+  c.busy = true; c.aiErr = ''; c.ai = null; renderAdd();
+  try {
+    if (c.photoMode === 'label') {
+      const d = await readLabelPhoto(c.photoBlob);
+      if (addCtx !== c) return;
+      if (!d.readable || !(d.kcal >= 0)) { c.aiErr = d.note || 'Couldn’t read the label. Try a sharper, closer photo.'; }
+      else {
+        const food = { name: d.name || 'Product', brand: d.brand || '', per: { kcal: r1(d.kcal), protein: r1(d.protein), carbs: r1(d.carbs), fat: r1(d.fat) },
+          serving: d.serving_g > 0 ? { label: `${d.serving_g} g`, grams: d.serving_g } : null, source: 'label', barcode: c.manualBarcode || '' };
+        c.sel = { food, grams: food.serving?.grams || 100 };
+        if (d.note) toast(d.note);
+      }
+    } else {
+      const res = await estimateMealPhoto(c.photoBlob, c.pnote);
+      if (addCtx !== c) return;
+      c.ai = res;
+      if (!res.items.length) c.aiErr = res.note || 'No food found in the photo.';
+    }
+  } catch (e) {
+    if (addCtx !== c) return;
+    c.aiErr = e.aborted ? '' : e.message;
+  }
+  c.busy = false; renderAdd();
+}
 function addDialogInput(e) {
   if (!addCtx) return;
   const t = e.target, c = addCtx;
+  if (t.id === 'fa-photo') {
+    if (e.type !== 'change' || !t.files[0]) return;
+    if (c.photoUrl) URL.revokeObjectURL(c.photoUrl);
+    c.photoBlob = t.files[0]; c.photoUrl = URL.createObjectURL(t.files[0]); c.ai = null; c.aiErr = '';
+    renderAdd();
+    return;
+  }
+  if (t.id === 'fa-pnote') { c.pnote = t.value; return; }
   if (t.id === 'fa-q') { c.q = t.value; $('#fa-list').innerHTML = mineListHtml(); }
   else if (t.id === 'fa-sq') c.sq = t.value;
   else if (t.id === 'fa-ai') c.aiText = t.value;
@@ -610,7 +719,7 @@ function addDialogSubmit(e) {
   d.addEventListener('submit', addDialogSubmit);
   d.addEventListener('close', () => {
     if (d.open) return; // the dialog was reopened before this (async) event fired
-    if (addCtx) { addCtx.scan = false; stopCamera(addCtx); }
+    if (addCtx) { addCtx.scan = false; stopCamera(addCtx); if (addCtx.photoUrl) URL.revokeObjectURL(addCtx.photoUrl); }
     addCtx = null;
   });
 })();

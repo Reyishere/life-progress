@@ -25,6 +25,9 @@ const ICONS = {
   listcheck: '<path d="M3 17l2 2 4-4M3 7l2 2 4-4M13 6h8M13 12h8M13 18h8"/>',
   left: '<path d="M15 18l-6-6 6-6"/>',
   right: '<path d="M9 18l6-6-6-6"/>',
+  moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/>',
+  activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+  steps: '<path d="M4 16v-2.4C4 11.5 3 10.5 3 8c0-2.7 1.5-6 4.5-6C9.4 2 10 3.8 10 5.5c0 3.1-2 5.7-2 8.7V16a2 2 0 1 1-4 0z"/><path d="M20 20v-2.4c0-2.1 1-3.1 1-5.6 0-2.7-1.5-6-4.5-6C14.6 6 14 7.8 14 9.5c0 3.1 2 5.7 2 8.7V20a2 2 0 1 0 4 0z"/>',
   flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.4-.5-2-1-3-1.1-2.1-.2-4 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.2.4-2.3 1-3.2.5 1.2 1.4 2.2 2.5 2.7z"/>',
 };
 const icon = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
@@ -59,21 +62,26 @@ views.today = () => {
   const hour = new Date().getHours();
   const greet = isToday ? (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') : fmtDate(k, { weekday: 'long' });
   const n = nut(), t = n.targets, kcal = dayTotals(k).kcal, water = waterTotal(k), wGoal = waterGoal();
-  const habits = state.habits.filter(h => habitExists(h, k));
-  const hDone = habits.filter(h => h.checks[k]).length;
+  // Habits shown today: scheduled ones, plus weekly ones (they can be done any day)
+  const habits = state.habits.filter(h => hDue(h, k));
+  const counted = habits.filter(h => hSched(h).type !== 'weekly' || hDone(h, k));
+  const doneN = counted.filter(h => hDone(h, k)).length;
   const mood = state.journal[k]?.mood;
   const prev = dkey(addDays(parseKey(k), -1)), next = dkey(addDays(parseKey(k), 1));
 
   const rings = [
     ring({ value: kcal, max: t?.kcal, label: 'Calories', center: fmtKcal(kcal), sub: t ? (kcal <= t.kcal ? `${fmtKcal(t.kcal - kcal)} left` : `${fmtKcal(kcal - t.kcal)} over`) : 'set a target', color: 'var(--c-food)', href: '#food' }),
     ring({ value: water, max: wGoal, label: 'Water', center: fmtL(water).replace(' l', '<small>l</small>'), sub: `of ${fmtL(wGoal)}`, color: 'var(--c-water)', href: '#food' }),
-    ring({ value: hDone, max: habits.length, label: 'Habits', center: `${hDone}<small>/${habits.length}</small>`, sub: habits.length ? (hDone === habits.length ? 'all done 🎉' : `${habits.length - hDone} to go`) : 'none yet', color: 'var(--c-habit)', href: '#habits' }),
+    ring({ value: doneN, max: counted.length, label: 'Habits', center: `${doneN}<small>/${counted.length}</small>`, sub: counted.length ? (doneN === counted.length ? 'all done 🎉' : `${counted.length - doneN} to go`) : 'none today', color: 'var(--c-habit)', href: '#habits' }),
   ].join('');
 
   const quick = [
     canScan() ? ['today-scan', 'scan', 'Scan'] : null,
     ['today-food', 'utensils', 'Food'],
     ['today-water', 'droplet', '+250 ml'],
+    ['today-sleep', 'moon', 'Sleep'],
+    ['today-steps', 'steps', 'Steps'],
+    ['today-cardio', 'activity', 'Cardio'],
     ['today-weight', 'scale', 'Weight'],
     ['today-photo', 'camera', 'Photo'],
     ['today-journal', 'book', 'Journal'],
@@ -97,21 +105,26 @@ views.today = () => {
   </div>
 
   <div class="card rings">${rings}</div>
+  ${activityStrip(k)}
 
   <div class="quick-row">${quick}</div>
+
+  ${(() => {
+    const bd = isToday ? backupDue() : null;
+    if (bd == null) return '';
+    return `<div class="card nudge backup-nudge">${icon('database')}<span><b>Time for a backup</b><br><span class="small muted">${state.meta.lastBackup ? `Last one was ${bd} days ago` : 'You haven’t backed up yet'}. Takes 5 seconds.</span></span>
+      <button class="btn sm primary" data-action="${canShareFiles() ? 'export-share' : 'export'}">Back up</button></div>`;
+  })()}
+
+  ${(() => { const ym = isToday ? reportDue() : null; return ym ? `<button class="card nudge" data-action="report-open" data-id="${ym}">${icon('sparkles')}<span><b>Your ${monthLabel(ym).split(' ')[0]} report</b><br><span class="small muted">Let your coach review last month</span></span>${icon('right', 'chev')}</button>` : ''; })()}
 
   ${nudgeWk ? `<button class="card nudge" data-action="review-week" data-date="${nudgeWk}">${icon('calendar')}<span><b>Weekly review</b><br><span class="small muted">Take 10 minutes to look back at ${nudgeWk === thisWk ? 'this' : 'last'} week</span></span>${icon('right', 'chev')}</button>` : ''}
 
   <div class="card">
     <div class="card-head"><h2>Habits</h2><a href="#habits" class="small">Manage</a></div>
-    ${habits.length ? `<div class="habit-list">${habits.map(h => {
-      const on = !!h.checks[k], s = streak(h.checks);
-      return `<button class="habit-check ${on ? 'on' : ''}" data-action="toggle-habit" data-id="${h.id}" data-date="${k}" aria-pressed="${on}">
-        <span class="hc-box">${on ? icon('check') : ''}</span>
-        <span class="hc-name">${esc(h.name)}</span>
-        ${s ? `<span class="hc-streak">${icon('flame')}${s}</span>` : ''}
-      </button>`;
-    }).join('')}</div>` : `<button class="empty-btn" data-action="add-habit">${icon('plus')} Add your first habit</button>`}
+    ${habits.length ? `<div class="habit-list">${habits.map(h => habitTodayRow(h, k)).join('')}</div>`
+      : state.habits.length ? '<p class="muted small" style="margin:0">No habits scheduled for this day. Enjoy the rest! 🌿</p>'
+      : `<button class="empty-btn" data-action="add-habit">${icon('plus')} Add your first habit</button>`}
   </div>
 
   <div class="card">
@@ -184,6 +197,8 @@ views.progress = () => {
 
   <div class="link-list card" style="margin-top:16px">
     <a href="#review">${icon('calendar')}<span>Weekly review<br><span class="small muted">${lastReview ? `Last: week of ${fmtDate(lastReview)}${state.reviews[lastReview].rating ? ` · ${state.reviews[lastReview].rating}/10` : ''}` : 'Look back at your week'}</span></span>${icon('right', 'chev')}</a>
+    <a href="#report">${icon('sparkles')}<span>Monthly report<br><span class="small muted">${Object.keys(state.reports).length ? `${Object.keys(state.reports).length} written · latest ${monthLabel(Object.keys(state.reports).sort().at(-1))}` : 'Your month reviewed by the AI coach'}</span></span>${icon('right', 'chev')}</a>
+    <a href="#activity">${icon('moon')}<span>Sleep & activity<br><span class="small muted">${(() => { const a = avg(lastNDays(7).map(sleepHours).filter(v => v != null)); return a ? `Sleep ${fmtHM(a)} avg · ` : ''; })()}${lastNDays(7).reduce((t, d) => t + cardioMin(d), 0)} min cardio this week</span></span>${icon('right', 'chev')}</a>
     <a href="#insights">${icon('chart')}<span>All insights & charts<br><span class="small muted">Patterns, forecasts, weekday trends</span></span>${icon('right', 'chev')}</a>
     <a href="#journal">${icon('book')}<span>Journal<br><span class="small muted">${journalStreak()} day streak</span></span>${icon('right', 'chev')}</a>
   </div>`;

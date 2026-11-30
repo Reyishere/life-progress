@@ -81,7 +81,7 @@ function buildSnapshot() {
   if (!state.habits.length) L.push('None.');
   state.habits.forEach(h => {
     const r30 = habitRateIn(h, days30), r14 = habitRateIn(h, days14), rp = habitRateIn(h, prev14);
-    L.push(`- "${h.name}" [${areaOf(h.areaId).name}]: ${pct(r30)} of last 30 days (last 14: ${pct(r14)}, 14 before: ${pct(rp)}), current streak ${streak(h.checks)}, best ${bestStreak(h.checks)}. Last 14 days (oldest→today): ${days14.map(k => !habitExists(h, k) ? '-' : h.checks[k] ? 'Y' : 'n').join('')}`);
+    L.push(`- "${h.name}" [${areaOf(h.areaId).name}, ${scheduleText(h)}]: ${pct(r30)} completion last 30 days (last 14: ${pct(r14)}, 14 before: ${pct(rp)}), current streak ${streakText(h)}, best ${bestStreak(h)}. Last 14 days (oldest→today; Y done, n missed, - not scheduled): ${days14.map(k => !habitExists(h, k) ? '-' : hDone(h, k) ? 'Y' : hDue(h, k) && hSched(h).type !== 'weekly' ? 'n' : '-').join('')}`);
   });
 
   L.push('', '## Mood (1 = awful … 5 = great)');
@@ -105,6 +105,7 @@ function buildSnapshot() {
   }
 
   if (typeof nutritionSnapshot === 'function') L.push(...nutritionSnapshot());
+  if (typeof activitySnapshot === 'function') L.push(...activitySnapshot());
 
   if (cfg.includeJournal) {
     const js = Object.keys(state.journal).filter(k => (state.journal[k].text || '').trim()).sort().slice(-14);
@@ -159,7 +160,7 @@ function cleanForReplay(content) {
 const textOf = content => typeof content === 'string' ? content : content.filter(b => b.type === 'text').map(b => b.text).join('');
 
 let activeStream = null;
-async function callClaude({ system, messages, onText, effort = 'medium', format = null }) {
+async function callClaude({ system, messages, onText, effort = 'medium', format = null, track = true }) {
   const key = getKey();
   if (!key) throw new Error('Add your API key in Coach settings first.');
   const sdk = await loadSdk();
@@ -173,15 +174,17 @@ async function callClaude({ system, messages, onText, effort = 'medium', format 
     system,
     messages,
   };
+  let stream = null;
   try {
     // Opus/Sonnet: if a safety filter declines, the API retries on a fallback model automatically.
-    activeStream = model.fallback
+    stream = model.fallback
       ? client.beta.messages.stream({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' })
       : client.messages.stream(params);
-    for await (const ev of activeStream) {
+    if (track) activeStream = stream; // background calls (memory) don't take over the Stop button
+    for await (const ev of stream) {
       if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') onText(ev.delta.text);
     }
-    const msg = await activeStream.finalMessage();
+    const msg = await stream.finalMessage();
     trackSpend(model, msg.usage);
     return msg;
   } catch (e) {
@@ -189,7 +192,7 @@ async function callClaude({ system, messages, onText, effort = 'medium', format 
     if (friendly === null) { const err = new Error('aborted'); err.aborted = true; throw err; }
     throw new Error(friendly);
   } finally {
-    activeStream = null;
+    if (activeStream === stream) activeStream = null;
   }
 }
 
@@ -236,8 +239,17 @@ async function sendToCoach(text) {
   text = text.trim();
   if (!text || coachPending) return;
   if (!getKey()) { coachSettings(); return; }
-  const c = coachState();
-  if (!c.messages.length) { c.snapshot = buildSnapshot(); c.started = dkey(); }
+  let c = coachState();
+  // A chat from an earlier day: remember its key points, then start fresh with today's data.
+  if (c.messages.length && c.started && c.started < dkey()) {
+    const old = c.messages;
+    state.coach = { messages: [], snapshot: '', started: '' };
+    c = coachState();
+    coachPending = { text: '' }; render();
+    await rememberChat(old); // so the new chat already knows yesterday's key points
+    coachPending = null;
+  }
+  if (!c.messages.length) { c.snapshot = buildSnapshot(); c.memory = memoryText(); c.started = dkey(); }
   c.messages.push({ role: 'user', content: text, date: dkey() });
   coachPending = { text: '' };
   coachError = '';
@@ -245,7 +257,11 @@ async function sendToCoach(text) {
   let raf = 0;
   try {
     const msg = await callClaude({
-      system: [{ type: 'text', text: COACH_PERSONA }, { type: 'text', text: '# The user’s data\n\n' + c.snapshot }],
+      system: [
+        { type: 'text', text: COACH_PERSONA },
+        { type: 'text', text: '# The user’s data\n\n' + c.snapshot },
+        ...(c.memory ? [{ type: 'text', text: c.memory }] : []),
+      ],
       messages: c.messages.map(m => ({ role: m.role, content: m.role === 'assistant' ? cleanForReplay(m.content) : m.content })),
       onText: t => {
         coachPending.text += t;
@@ -297,9 +313,164 @@ function coachSettings() {
     },
   });
   const form = $('#modal form');
-  form.insertAdjacentHTML('beforeend', `<p class="small muted" style="margin:0">Estimated spend this month: <b>${fmtUsd(sp.usd)}</b> over ${sp.requests} request${sp.requests === 1 ? '' : 's'}. Set a hard monthly limit in the <a href="${CONSOLE_URL}" target="_blank" rel="noopener">Claude Console</a> so you never pay more than you want.</p>`);
+  form.insertAdjacentHTML('beforeend', `<p class="small muted" style="margin:0">Estimated spend this month: <b>${fmtUsd(sp.usd)}</b> over ${sp.requests} request${sp.requests === 1 ? '' : 's'}. Set a hard monthly limit in the <a href="${CONSOLE_URL}" target="_blank" rel="noopener">Claude Console</a> so you never pay more than you want.</p>
+    <div class="mem-box"><div class="row"><b>🧠 Coach memory</b><span class="small muted">${state.coachMemory.length} note${state.coachMemory.length === 1 ? '' : 's'}</span><span class="spacer"></span>
+      ${state.coachMemory.length ? '<button type="button" class="btn sm ghost danger" data-mem-clear>Clear all</button>' : ''}</div>
+      ${state.coachMemory.length ? `<ul class="mem-list">${[...state.coachMemory].reverse().map(m => `<li><span><span class="muted small">${fmtDate(m.date)}</span> ${esc(m.text)}</span><button type="button" class="icon-btn" data-mem-del="${m.id}" aria-label="Forget">✕</button></li>`).join('')}</ul>`
+        : '<p class="small muted" style="margin:0">When a chat ends, the coach saves its key advice and your plans here, so it can follow up later.</p>'}</div>`);
   form.appendChild($('.form-actions', form)); // keep buttons last
+  form.addEventListener('click', e => {
+    const del = e.target.closest('[data-mem-del]');
+    if (del) { state.coachMemory = state.coachMemory.filter(m => m.id !== del.dataset.memDel); save(); del.closest('li').remove(); }
+    if (e.target.closest('[data-mem-clear]') && confirm('Forget everything the coach remembers?')) { state.coachMemory = []; save(); $('.mem-list', form)?.remove(); }
+  });
 }
+
+/* ---------- Coach memory ---------- */
+function memoryText() {
+  const m = state.coachMemory || [];
+  if (!m.length) return '';
+  return '# What you remember from earlier conversations\n' + m.slice(-20).map(x => `- (${x.date}) ${x.text}`).join('\n')
+    + '\nUse this naturally: follow up on advice and commitments (did they try it, did it work?), don’t repeat the same advice, and build on what worked.';
+}
+const MEMORY_SCHEMA = { type: 'object', properties: { items: { type: 'array', items: { type: 'string' } } }, required: ['items'], additionalProperties: false };
+async function rememberChat(messages) {
+  if (!getKey() || !messages.some(m => m.role === 'assistant')) return;
+  const transcript = messages.map(m => `${m.role === 'user' ? 'User' : 'Coach'}: ${textOf(m.content)}`).join('\n\n').slice(-12000);
+  try {
+    const msg = await callClaude({
+      system: 'You maintain a personal life coach’s memory. From this conversation, extract 1–4 short notes worth remembering for future sessions: specific advice the coach gave, plans or commitments the user made, and important personal context or preferences. One sentence each, max 25 words, written about “the user”. If nothing is worth remembering, return an empty list.',
+      messages: [{ role: 'user', content: transcript }],
+      onText: () => {}, effort: 'low', track: false,
+      format: { type: 'json_schema', schema: MEMORY_SCHEMA },
+    });
+    const items = JSON.parse(textOf(msg.content)).items || [];
+    const day = messages[0]?.date || dkey();
+    items.slice(0, 4).forEach(t => state.coachMemory.push({ id: uid(), date: day, text: String(t).slice(0, 300) }));
+    state.coachMemory = state.coachMemory.slice(-40);
+    save();
+    if (items.length && route() === 'coach') render();
+  } catch { /* memory is best-effort */ }
+}
+
+/* ---------- Monthly report ---------- */
+let reportMonth = null;
+let reportBusy = null, reportText = '';
+const ymOf = k => k.slice(0, 7);
+function monthLabel(ym) { const [y, m] = ym.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }); }
+function prevYm(ym) { const [y, m] = ym.split('-').map(Number); return dkey(new Date(y, m - 2, 1)).slice(0, 7); }
+function monthDaysList(ym) {
+  const [y, m] = ym.split('-').map(Number), out = [];
+  for (let d = new Date(y, m - 1, 1); d.getMonth() === m - 1; d = addDays(d, 1)) { const k = dkey(d); if (k > dkey()) break; out.push(k); }
+  return out;
+}
+function monthStats(ym) {
+  const days = monthDaysList(ym);
+  if (!days.length) return null;
+  const n = nut(), food = days.filter(d => dayTotals(d).kcal > 0), moods = days.map(d => state.journal[d]?.mood).filter(Boolean);
+  const ws = Object.keys(n.weight).filter(d => ymOf(d) === ym).sort();
+  return {
+    days: days.length,
+    habitRate: avg(state.habits.map(h => habitRateIn(h, days)).filter(v => v != null)),
+    habits: state.habits.map(h => ({ name: h.name, rate: habitRateIn(h, days) })).filter(x => x.rate != null),
+    mood: avg(moods), moodN: moods.length,
+    journal: days.filter(journalHas).length,
+    kcal: avg(food.map(d => dayTotals(d).kcal)), protein: avg(food.map(d => dayTotals(d).protein)), foodDays: food.length,
+    water: avg(days.filter(d => waterTotal(d) > 0).map(waterTotal)),
+    sleep: avg(days.map(sleepHours).filter(v => v != null)),
+    steps: avg(days.map(stepsOn).filter(Boolean)),
+    cardioMin: days.reduce((t, d) => t + cardioMin(d), 0),
+    cardioKm: days.reduce((t, d) => t + cardioOn(d).reduce((x, c) => x + (c.km || 0), 0), 0),
+    weightStart: ws.length ? n.weight[ws[0]] : null, weightEnd: ws.length ? n.weight[ws.at(-1)] : null,
+    goals: state.goals.map(g => { const l = (g.log || []).filter(x => ymOf(x.date) === ym); return l.length ? `${g.title}: ${l.length} updates, now ${l.at(-1).value}${g.unit ? ' ' + g.unit : ''} of ${g.target}` : null; }).filter(Boolean),
+    achieved: state.goals.filter(g => g.done && g.doneDate && ymOf(g.doneDate) === ym).map(g => g.title),
+    reviews: Object.keys(state.reviews).filter(k => ymOf(k) === ym && reviewHas(k)).map(k => { const r = state.reviews[k]; return `week of ${k}${r.rating ? ` (${r.rating}/10)` : ''}${r.wins ? `: wins: ${r.wins.slice(0, 200)}` : ''}${r.challenges ? `; challenges: ${r.challenges.slice(0, 200)}` : ''}`; }),
+    photos: (state.photos || []).filter(p => ymOf(p.date) === ym).length,
+  };
+}
+function statsLines(s) {
+  const f = (v, d = 1) => v == null ? 'n/a' : round(v, d);
+  return [
+    `Days covered: ${s.days}`,
+    `Habit completion: ${s.habitRate != null ? Math.round(s.habitRate * 100) + '%' : 'n/a'} (${s.habits.map(h => `${h.name} ${Math.round(h.rate * 100)}%`).join(', ') || 'no habits'})`,
+    `Mood: average ${f(s.mood)} from ${s.moodN} ratings; journal entries on ${s.journal} days`,
+    `Food: logged on ${s.foodDays} days, average ${s.kcal ? Math.round(s.kcal) : 'n/a'} kcal and ${s.protein ? Math.round(s.protein) : 'n/a'} g protein`,
+    `Water: average ${s.water ? Math.round(s.water) + ' ml' : 'n/a'}; sleep ${s.sleep ? fmtHM(s.sleep) : 'n/a'}; steps ${s.steps ? Math.round(s.steps) : 'n/a'}; cardio ${s.cardioMin} min${s.cardioKm ? `, ${r1(s.cardioKm)} km` : ''}`,
+    `Weight: ${s.weightStart != null ? `${s.weightStart} → ${s.weightEnd} kg` : 'n/a'}; progress photo sessions: ${s.photos}`,
+    `Goal progress: ${s.goals.join('; ') || 'none logged'}${s.achieved.length ? `; achieved: ${s.achieved.join(', ')}` : ''}`,
+    `Weekly reviews: ${s.reviews.join(' | ') || 'none'}`,
+  ];
+}
+async function generateReport(ym) {
+  if (!getKey()) { location.hash = '#coach'; return; }
+  if (reportBusy) return;
+  const s = monthStats(ym), p = monthStats(prevYm(ym));
+  if (!s) return;
+  reportBusy = ym; reportText = ''; render();
+  let raf = 0;
+  try {
+    const msg = await callClaude({
+      system: [{ type: 'text', text: COACH_PERSONA }, { type: 'text', text: '# The user’s data\n\n' + buildSnapshot() }, ...(memoryText() ? [{ type: 'text', text: memoryText() }] : [])],
+      messages: [{ role: 'user', content: `Write my monthly report for ${monthLabel(ym)}${ym === ymOf(dkey()) ? ' (month so far)' : ''}.
+
+This month:
+${statsLines(s).join('\n')}
+
+${p ? `Previous month (${monthLabel(prevYm(ym))}) for comparison:\n${statsLines(p).join('\n')}` : 'No data for the previous month.'}
+
+Format: up to 350 words, with these ### headings: Highlights · What went well · What to work on · Patterns I noticed · Focus for next month (exactly 3 concrete, measurable actions). Compare with the previous month where it's meaningful. Be specific and warm.` }],
+      onText: t => {
+        reportText += t;
+        if (!raf) raf = setTimeout(() => { raf = 0; const el = $('#report-live'); if (el) el.innerHTML = renderMd(reportText); }, 50);
+      },
+    });
+    if (msg.stop_reason === 'refusal') toast('The AI declined to write this report.');
+    else { state.reports[ym] = { text: textOf(msg.content), date: dkey(), model: msg.model }; }
+  } catch (e) { if (!e.aborted) toast(e.message); }
+  reportBusy = null; commit();
+}
+function reportMonths() {
+  const out = [];
+  for (let i = 0; i < 12; i++) {
+    const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - i);
+    const ym = dkey(d).slice(0, 7), s = monthStats(ym);
+    if (s && (s.habitRate != null || s.moodN || s.foodDays || state.reports[ym])) out.push(ym);
+  }
+  return out;
+}
+// Shown on Today during the first week of a month if last month's report isn't written yet.
+function reportDue() {
+  if (!getKey() || new Date().getDate() > 7) return null;
+  const ym = prevYm(ymOf(dkey())), s = monthStats(ym);
+  return !state.reports[ym] && s && (s.moodN >= 5 || s.foodDays >= 5 || s.habitRate != null) ? ym : null;
+}
+views.report = () => {
+  const months = reportMonths();
+  if (!reportMonth || !months.includes(reportMonth)) reportMonth = months.find(m => state.reports[m]) || (new Date().getDate() <= 7 && months[1]) || months[0] || ymOf(dkey());
+  const ym = reportMonth, r = state.reports[ym], s = monthStats(ym), busy = reportBusy === ym;
+  const tile = (label, value) => `<div class="tile"><span class="tile-label">${label}</span><span class="tile-value">${value}</span></div>`;
+  return `
+  <div class="page-head">
+    <div><h1>Monthly report</h1><p>Your month in review, written by your AI coach.</p></div>
+    <select id="report-month" style="width:auto">${(months.length ? months : [ym]).map(m => `<option value="${m}" ${m === ym ? 'selected' : ''}>${monthLabel(m)}${state.reports[m] ? ' ✓' : ''}</option>`).join('')}</select>
+  </div>
+  ${s ? `<div class="tiles">
+    ${tile('Habits', s.habitRate != null ? Math.round(s.habitRate * 100) + '%' : '–')}
+    ${tile('Mood', s.mood ? round(s.mood) : '–')}
+    ${tile('Sleep', s.sleep ? fmtHM(s.sleep) : '–')}
+    ${tile('Calories', s.kcal ? fmtKcal(s.kcal) : '–')}
+  </div>` : ''}
+  <div class="card">
+    ${busy ? `<div class="md" id="report-live">${renderMd(reportText) || '<span class="typing">Writing your report…</span>'}</div>`
+      : r ? `<div class="md">${renderMd(r.text)}</div>
+          <div class="row" style="margin-top:12px"><span class="small muted">Written ${fmtDate(r.date)}</span><span class="spacer"></span><button class="btn sm" data-action="report-gen" data-id="${ym}">↻ Rewrite</button></div>`
+      : getKey() ? `<div class="empty">No report for ${monthLabel(ym)} yet.<br><button class="btn primary" data-action="report-gen" data-id="${ym}" style="margin-top:10px">✦ Write my report</button><p class="small muted">Costs about as much as one or two coach messages.</p></div>`
+      : `<div class="empty">Monthly reports use the AI Coach. <a href="#coach">Set it up</a> first.</div>`}
+  </div>`;
+};
+views.report.after = () => {
+  $('#report-month')?.addEventListener('change', e => { reportMonth = e.target.value; render(); });
+};
 
 /* ---------- Coach page ---------- */
 views.coach = () => {
@@ -310,6 +481,7 @@ views.coach = () => {
     <div><h1>AI Coach</h1><p>Personal advice based on your goals, habits, moods and reviews.</p></div>
     <div class="row">
       ${c.messages.length ? '<button class="btn sm" data-action="coach-new">＋ New chat</button>' : ''}
+      <a class="btn sm" href="#report">📅 Report</a>
       <button class="btn sm" data-action="coach-settings">⚙ Settings</button>
     </div>
   </div>`;
@@ -349,7 +521,7 @@ views.coach = () => {
     </form>
     <div class="row small muted" style="margin-top:8px">
       <span>${esc(model.name)} · ${fmtUsd(sp.usd)} this month</span><span class="spacer"></span>
-      <span>Journal text ${cfg.includeJournal ? '<b>shared</b>' : 'not shared'}${c.started ? ` · data as of ${fmtDate(c.started)}` : ''}</span>
+      <span>🧠 ${state.coachMemory.length} memories · journal ${cfg.includeJournal ? '<b>shared</b>' : 'not shared'}${c.started ? ` · data as of ${fmtDate(c.started)}` : ''}</span>
     </div>
   </div>`;
 };
@@ -418,10 +590,16 @@ Object.assign(actions, {
   'coach-settings': () => coachSettings(),
   'coach-starter': d => sendToCoach(STARTERS[+d.id][2]),
   'coach-stop': () => { if (activeStream) activeStream.abort(); },
-  'coach-new': () => {
+  'coach-new': async () => {
     if (coachPending) return;
-    if (!confirm('Start a new chat? The current conversation will be cleared. (A new chat also uses your latest data.)')) return;
-    state.coach = { messages: [], snapshot: '', started: '' }; coachError = ''; commit();
+    if (!confirm('Start a new chat? The coach will remember the key points of this one, and the new chat uses your latest data.')) return;
+    const old = coachState().messages;
+    state.coach = { messages: [], snapshot: '', started: '' }; coachError = '';
+    coachPending = { text: '' }; commit();
+    await rememberChat(old);
+    coachPending = null; render();
   },
+  'report-open': d => { reportMonth = d.id; location.hash = '#report'; },
+  'report-gen': d => generateReport(d.id),
   'review-ai': d => { if (!reviewAiBusy) reviewFeedback(d.date); },
 });

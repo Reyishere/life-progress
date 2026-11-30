@@ -200,6 +200,7 @@ async function exportPhotos() {
   a.download = `life-progress-photos-${dkey()}.json`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  state.meta.lastPhotoBackup = dkey(); save();
 }
 async function importPhotos(file) {
   try {
