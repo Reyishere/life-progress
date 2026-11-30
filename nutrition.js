@@ -711,6 +711,7 @@ views.food = () => {
           const lo = Math.floor(Math.min(...vals) - 1), hi = Math.ceil(Math.max(...vals) + 1);
           return lineChart([{ name: 'Weight', color: 'var(--accent)', values: vals }], wk60.map(d => fmtDate(d)), { min: lo, max: hi, ticks: 4 });
         })() : '<p class="small muted" style="margin:0">Log your weight a few times a week (same time of day) to see the trend.</p>'}</div>
+        <a href="#photos" class="small" style="display:inline-block;margin-top:10px">📸 Progress photos →</a>
       </div>
     </div>
   </div>`;

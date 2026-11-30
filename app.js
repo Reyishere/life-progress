@@ -48,6 +48,7 @@ function normalize(s) {
     journal: s.journal && typeof s.journal === 'object' ? s.journal : {},
     reviews: s.reviews && typeof s.reviews === 'object' ? s.reviews : {},
     coach: s.coach && Array.isArray(s.coach.messages) ? s.coach : { messages: [], snapshot: '', started: '' },
+    photos: Array.isArray(s.photos) ? s.photos : [],
     nutrition: {
       profile: null, targets: null, foods: [], meals: [], log: {}, weight: {}, water: {}, waterGoal: null,
       ...(s.nutrition && typeof s.nutrition === 'object' ? s.nutrition : {}),
@@ -685,6 +686,7 @@ function analyze(N) {
   }
 
   if (typeof nutritionFindings === 'function') nutritionFindings(days, add);
+  if (typeof photoFindings === 'function') photoFindings(days, add);
 
   F.sort((a, b) => b.weight - a.weight);
   return { days, moodDays, moodHabit, weekday, weeks, habits, goals, areas, findings: F };
@@ -1053,7 +1055,8 @@ views.settings.after = () => {
       const data = JSON.parse(await file.text());
       if (!data || typeof data !== 'object' || !Array.isArray(data.goals)) throw new Error('Not a Life Progress backup');
       if (!confirm('Replace all current data with this backup?')) return;
-      state = normalize(data);
+      // Photos live on this device and have their own backup, so keep the current ones.
+      state = { ...normalize(data), photos: state.photos || [] };
       commit(); toast('Backup imported ✓');
     } catch (err) { toast('Import failed: ' + err.message); }
     e.target.value = '';
@@ -1197,7 +1200,8 @@ const actions = {
   'add-area': () => areaForm(),
   'edit-area': d => areaForm(state.areas.find(a => a.id === d.id)),
   'export': () => {
-    const blob = new Blob([JSON.stringify({ app: 'life-progress', exported: new Date().toISOString(), ...state }, null, 2)], { type: 'application/json' });
+    const { photos: _photos, ...data } = state; // photos have their own backup (Physique page)
+    const blob = new Blob([JSON.stringify({ app: 'life-progress', exported: new Date().toISOString(), ...data }, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `life-progress-backup-${dkey()}.json`;
@@ -1206,6 +1210,7 @@ const actions = {
   },
   'reset': () => {
     if (confirm('Delete ALL your data? This cannot be undone. Consider exporting a backup first.')) {
+      if (typeof clearAllPhotos === 'function') clearAllPhotos().catch(() => {});
       state = fresh(); commit(); toast('All data deleted');
     }
   },
