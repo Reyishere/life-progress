@@ -373,7 +373,7 @@ function logRaw(item, meal, date, t = nowTime()) {
 // Each camera frame is cut to the area inside the white box (bigger, sharper barcode) and read by
 // Chrome's built-in barcode reader when the phone has one, and by a backup reader (ZXing) as well,
 // so it works even on phones where the built-in reader is missing or silently returns nothing.
-const SCAN_BUILD = 's4';
+const SCAN_BUILD = 's8';
 // Food barcodes end with a check digit: a misread almost always fails this test.
 function validGtin(code) {
   if (!/^(\d{8}|\d{12}|\d{13}|\d{14})$/.test(code)) return false;
@@ -383,11 +383,24 @@ function validGtin(code) {
 }
 const canScan = () => !!navigator.mediaDevices?.getUserMedia;
 const SCAN_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
+// Backup reader: ZXing (WebAssembly) used directly, so we can turn on its extra-effort options.
 let backupDetector = null;
 function getBackupDetector() {
   if (!backupDetector) {
-    backupDetector = import('https://cdn.jsdelivr.net/npm/barcode-detector@3.2.3/ponyfill/+esm')
-      .then(m => new m.BarcodeDetector({ formats: SCAN_FORMATS }))
+    backupDetector = import('https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.6/reader/+esm')
+      .then(async m => {
+        await m.prepareZXingModule({ fireImmediately: true });
+        const formats = ['EAN13', 'EAN8', 'UPCA', 'UPCE'];
+        return {
+          // Lenient settings so tilted, dim and blurry codes are found; wrong reads are filtered
+          // out afterwards by the check digit and by voting across many frames (see startScan).
+          detect: async (cv, opts = {}) => {
+            const x = cv.getContext('2d', { willReadFrequently: true });
+            const res = await m.readBarcodes(x.getImageData(0, 0, cv.width, cv.height), { formats, tryHarder: true, tryRotate: true, tryInvert: true, tryDownscale: true, minLineCount: 1, maxNumberOfSymbols: 3, ...opts });
+            return res.filter(r => r.isValid).map(r => ({ rawValue: r.text }));
+          },
+        };
+      })
       .catch(e => { backupDetector = null; throw e; });
   }
   return backupDetector;
@@ -404,20 +417,66 @@ function stopCamera(c) {
   if (c?.stream) { c.stream.getTracks().forEach(t => t.stop()); c.stream = null; }
 }
 // Copy the part of the video that is inside the on-screen box (a bit larger for tolerance).
-function grabFrame(v, cv, full) {
+// Frame versions tried in turn, so tilted, dim, shiny or far-away barcodes still get read:
+// the area inside the box, the whole picture, boosted contrast, and the picture turned in 10° steps
+// (the reader also tries 90°, so together every angle is covered).
+const SCAN_VARIANTS = [
+  { crop: true },
+  { crop: false, rotate: 10 },
+  { crop: false, rotate: -10 },
+  { crop: true, boost: true, opts: { binarizer: 'GlobalHistogram' } },
+  { crop: false, rotate: 20 },
+  { crop: false, rotate: -20 },
+  { crop: false },
+  { crop: false, rotate: 30 },
+  { crop: false, rotate: -30 },
+  { crop: true, boost: true, opts: { tryDenoise: true } },
+  { crop: false, rotate: 40 },
+  { crop: false, rotate: -40 },
+];
+function grabFrame(v, cv, vr) {
   const vw = v.videoWidth, vh = v.videoHeight;
   let sx = 0, sy = 0, sw = vw, sh = vh;
-  if (!full) {
+  if (vr.crop) {
     const W = v.clientWidth || vw, H = v.clientHeight || vh;
     const sc = Math.max(W / vw, H / vh); // object-fit: cover
     const visW = W / sc, visH = H / sc, offX = (vw - visW) / 2, offY = (vh - visH) / 2;
     sx = offX + visW * 0.04; sw = visW * 0.92;
-    sy = offY + visH * 0.25; sh = visH * 0.5;
+    sy = offY + visH * 0.22; sh = visH * 0.56;
   }
-  const scale = Math.min(1, 1280 / sw);
+  const scale = Math.min(1, 1280 / Math.max(sw, sh));
   cv.width = Math.round(sw * scale); cv.height = Math.round(sh * scale);
-  cv.getContext('2d', { willReadFrequently: true }).drawImage(v, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+  const x = cv.getContext('2d', { willReadFrequently: true });
+  x.save();
+  if (vr.rotate) {
+    x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height);
+    x.translate(cv.width / 2, cv.height / 2); x.rotate(vr.rotate * Math.PI / 180); x.translate(-cv.width / 2, -cv.height / 2);
+  }
+  x.drawImage(v, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+  x.restore();
+  if (vr.boost) boostContrast(x, cv.width, cv.height);
   return cv;
+}
+// Grey + stretch the darkest 2 % to black and brightest 2 % to white (helps dim light and glare).
+function boostContrast(x, w, h) {
+  const img = x.getImageData(0, 0, w, h), d = img.data, hist = new Uint32Array(256), n = w * h;
+  for (let i = 0; i < d.length; i += 4) { const g = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8; d[i] = g; hist[g]++; }
+  let lo = 0, hi = 255, acc = 0;
+  while (lo < 255 && (acc += hist[lo]) < n * 0.02) lo++;
+  acc = 0;
+  while (hi > 0 && (acc += hist[hi]) < n * 0.02) hi--;
+  const k = 255 / Math.max(16, hi - lo);
+  for (let i = 0; i < d.length; i += 4) { const g = Math.max(0, Math.min(255, (d[i] - lo) * k)); d[i] = d[i + 1] = d[i + 2] = g; }
+  x.putImageData(img, 0, 0);
+  return (lo + hi) / 2; // rough brightness
+}
+function frameBrightness(cv) {
+  const x = cv.getContext('2d', { willReadFrequently: true }), w = Math.min(64, cv.width), h = Math.min(36, cv.height);
+  const t = document.createElement('canvas'); t.width = w; t.height = h;
+  const tx = t.getContext('2d', { willReadFrequently: true }); tx.drawImage(cv, 0, 0, w, h);
+  const d = tx.getImageData(0, 0, w, h).data; let sum = 0;
+  for (let i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2];
+  return sum / (d.length / 4) / 3;
 }
 async function startScan() {
   const c = addCtx;
@@ -452,28 +511,50 @@ async function startScan() {
     const track = stream.getVideoTracks()[0];
     const caps = track.getCapabilities?.() || {};
     if (caps.torch) $('#fa-torch').hidden = false;
-    if (caps.focusMode?.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+    // Keep focusing and adjusting brightness, and zoom in a little so the phone can be held further
+    // away (sharper focus, less tilt) when the camera allows it.
+    const adv = {};
+    if (caps.focusMode?.includes('continuous')) adv.focusMode = 'continuous';
+    if (caps.exposureMode?.includes('continuous')) adv.exposureMode = 'continuous';
+    if (caps.whiteBalanceMode?.includes('continuous')) adv.whiteBalanceMode = 'continuous';
+    if (caps.zoom && caps.zoom.max >= 1.5) adv.zoom = Math.min(caps.zoom.max, 1.8);
+    if (Object.keys(adv).length) track.applyConstraints({ advanced: [adv] }).catch(() => {});
+    let darkWarned = false, vi = 0;
     const cv = document.createElement('canvas');
-    const read = async (det, img) => {
-      try { return await det.detect(img); } catch (e) { info.err = (e.message || e.name || 'read error').slice(0, 60); return []; }
+    const read = async (det, img, opts) => {
+      try { return await det.detect(img, opts); } catch (e) { info.err = (e.message || e.name || 'read error').slice(0, 60); return []; }
     };
     const started = Date.now();
     let hinted = false;
-    const votes = new Map(); // a code must be read in 2 frames (short 8-digit codes: 3) before it counts
+    // Voting: every read of a valid code scores a point. A code wins once it has 3+ points from 2+
+    // frames (8-digit codes: 4+) and at least twice the points of any other code — a one-off misread
+    // can't win against the real number, which many frame versions keep reading.
+    const votes = new Map(), framesSeen = new Map();
     while (live()) {
       let hit = null;
       if (v.readyState >= 2 && v.videoWidth) {
         info.size = `${v.videoWidth}×${v.videoHeight}`;
-        const img = grabFrame(v, cv, info.frames % 4 === 3); // every 4th frame: whole picture
+        if (info.frames % 12 === 0 && !darkWarned && frameBrightness(grabFrame(v, cv, { crop: true })) < 55) {
+          darkWarned = true;
+          const h = $('#fa-scan-hint');
+          if (h) h.textContent = caps.torch ? 'It’s quite dark — tap 🔦 Light.' : 'It’s quite dark — move to better light.';
+          if (caps.torch) $('#fa-torch')?.classList.add('primary', 'pulse');
+        }
         info.frames++;
-        const seen = new Set();
-        if (native) (await read(native, img)).forEach(x => seen.add(x.rawValue));
-        if (backup && live()) (await read(backup, img)).forEach(x => seen.add(x.rawValue));
-        for (const code of seen) {
-          if (!validGtin(code)) continue;
-          const n = (votes.get(code) || 0) + 1;
-          votes.set(code, n);
-          if (n >= (code.length === 8 ? 3 : 2)) { hit = { rawValue: code }; break; }
+        // Try as many versions of this frame as fit in ~90 ms, continuing where the last frame stopped.
+        const seen = [], t0 = performance.now();
+        do {
+          const vr = SCAN_VARIANTS[vi++ % SCAN_VARIANTS.length];
+          const img = grabFrame(v, cv, vr);
+          if (native && !vr.rotate) (await read(native, img)).forEach(x => seen.push(x.rawValue));
+          if (backup && live()) (await read(backup, img, vr.opts)).forEach(x => seen.push(x.rawValue));
+        } while (backup && live() && performance.now() - t0 < 90);
+        const valid = seen.filter(validGtin);
+        valid.forEach(code => votes.set(code, (votes.get(code) || 0) + 1));
+        new Set(valid).forEach(code => framesSeen.set(code, (framesSeen.get(code) || 0) + 1));
+        for (const [code, n] of votes) {
+          const rival = Math.max(0, ...[...votes].filter(([k]) => k !== code).map(([, x]) => x));
+          if (n >= (code.length === 8 ? 4 : 3) && framesSeen.get(code) >= 2 && n >= rival * 2) { hit = { rawValue: code }; break; }
         }
         if (votes.size) info.err = 'reading ' + [...votes.keys()].slice(-1)[0];
       }
@@ -489,7 +570,7 @@ async function startScan() {
         const h = $('#fa-scan-hint');
         if (h) h.textContent = 'Not reading? Hold the barcode flat, 10–20 cm away, in good light — or type the number below.';
       }
-      await new Promise(r => setTimeout(r, 120));
+      await new Promise(r => setTimeout(r, 40));
     }
   } catch (e) {
     if (stream && c.stream !== stream) stream.getTracks().forEach(t => t.stop());
