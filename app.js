@@ -1255,6 +1255,7 @@ function render() {
   const r = route();
   const y = window.scrollY;
   const main = $('#main');
+  if (r === lastRendered) main.classList.remove('page-enter'); // same page redrawn (e.g. new day): no opening animation again
   main.innerHTML = views[r]();
   // Entering a page (not re-rendering after a tap): cards glide in and rings sweep up.
   if (r !== lastRendered) {
