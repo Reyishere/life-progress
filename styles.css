@@ -1017,3 +1017,18 @@ a { text-decoration: none; }
 .photo-tips b { color: var(--text); margin-bottom: 2px; }
 .photo-tips span::before { content: '•'; color: var(--accent); margin-right: 6px; }
 .conf-low { display: inline-block; font-size: .66rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #ffb341; background: rgba(255, 179, 65, .14); border-radius: 99px; padding: 1px 7px; margin-left: 4px; vertical-align: middle; }
+
+/* Day slide: never let content poke out sideways (that widened the page and shook the bottom bar) */
+#main { overflow-x: clip; }
+html, body { overflow-x: clip; }
+/* Floating "Back to today": above the bottom bar, doesn't move anything on the page */
+.back-today { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom) + 12px); transform: translateX(-50%); z-index: 40;
+  display: inline-flex; align-items: center; gap: 6px; padding: 9px 16px 9px 12px; border-radius: 99px; border: 0;
+  background: var(--accent); color: var(--on-accent); font: inherit; font-size: .9rem; font-weight: 700; cursor: pointer;
+  box-shadow: 0 8px 24px -6px rgba(0, 0, 0, .6), 0 0 18px rgba(163, 255, 94, .35); animation: bt-in .25s cubic-bezier(.2, .8, .2, 1) both; }
+.back-today .i { width: 16px; height: 16px; }
+.back-today:active { transform: translateX(-50%) scale(.95); }
+@keyframes bt-in { from { opacity: 0; transform: translate(-50%, 10px); } }
+@media (min-width: 761px) { .back-today { bottom: 24px; left: calc(50% + 120px); } }
+@media (prefers-reduced-motion: reduce) { .back-today { animation: none; } }
+#main > .back-today, .page-enter > .back-today, #main.day-next > .back-today, #main.day-prev > .back-today { animation: bt-in .25s cubic-bezier(.2, .8, .2, 1) both !important; }

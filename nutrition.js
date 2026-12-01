@@ -1012,7 +1012,6 @@ views.food = () => {
     <div><h1>Food</h1><p>Track calories and macros, and see how food connects to the rest of your life.</p></div>
     <div class="row">
       ${dayNavLabel(k)}
-      ${k !== today ? `<button class="btn sm primary" data-action="food-day" data-date="${today}">Back to today</button>` : ''}
     </div>
   </div>
   ${weekStrip('food')}

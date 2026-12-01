@@ -154,7 +154,7 @@ views.activity = () => {
   return `
   <div class="page-head">
     <div><h1>Sleep & activity</h1><p>Sleep, steps and cardio, and how they affect the rest of your life.</p></div>
-    <div class="row">${dayNavLabel(k)}${k !== today ? `<button class="btn sm primary" data-action="act-day" data-date="${today}">Back to today</button>` : ''}</div>
+    <div class="row">${dayNavLabel(k)}</div>
   </div>
   ${weekStrip('activity')}
 

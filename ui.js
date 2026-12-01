@@ -115,7 +115,7 @@ views.today = () => {
 
   return `
   <div class="today-head">
-    <div><div class="small muted">${isToday ? `Today · <span class="no-tr">${dayLabel(k)}</span>` : `${k === dkey(addDays(new Date(), -1)) ? 'Yesterday' : 'Looking back'} · <button class="linkbtn" data-action="today-day" data-date="${today}">Back to today</button>`}</div>
+    <div><div class="small muted">${isToday ? `Today · <span class="no-tr">${dayLabel(k)}</span>` : `${k === dkey(addDays(new Date(), -1)) ? 'Yesterday' : 'Looking back'}`}</div>
       <h1>${greet}</h1></div>
     <div class="day-nav">${langSwitch()}</div>
   </div>
