@@ -370,7 +370,29 @@ function logRaw(item, meal, date, t = nowTime()) {
 }
 
 /* ---------- Barcode scanning (camera) ---------- */
-const canScan = () => 'BarcodeDetector' in window && !!navigator.mediaDevices?.getUserMedia;
+// Scanning works on any phone with a camera: Chrome's built-in barcode reader is used when it
+// really supports food barcodes; otherwise (or if it fails) a backup reader (ZXing) is loaded once.
+const canScan = () => !!navigator.mediaDevices?.getUserMedia;
+const SCAN_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
+let backupDetector = null;
+async function getBackupDetector() {
+  if (!backupDetector) {
+    backupDetector = import('https://cdn.jsdelivr.net/npm/barcode-detector@3.2.3/ponyfill/+esm')
+      .then(m => new m.BarcodeDetector({ formats: SCAN_FORMATS }))
+      .catch(e => { backupDetector = null; throw e; });
+  }
+  return backupDetector;
+}
+async function getDetector() {
+  try {
+    if ('BarcodeDetector' in window) {
+      const supported = [].concat(await BarcodeDetector.getSupportedFormats());
+      const ok = SCAN_FORMATS.filter(f => supported.includes(f));
+      if (ok.includes('ean_13')) return { det: new BarcodeDetector({ formats: ok }), native: true };
+    }
+  } catch { /* fall through to the backup reader */ }
+  return { det: await getBackupDetector(), native: false };
+}
 function stopCamera(c) {
   if (c?.stream) { c.stream.getTracks().forEach(t => t.stop()); c.stream = null; }
 }
@@ -384,20 +406,34 @@ async function startScan() {
   renderAdd();
   let stream = null;
   try {
-    const wanted = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
-    const supported = await BarcodeDetector.getSupportedFormats();
-    const det = new BarcodeDetector({ formats: wanted.filter(f => supported.includes(f)) });
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    const [found, s] = await Promise.all([
+      getDetector(),
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }),
+    ]);
+    stream = s;
+    let { det, native } = found;
     if (!live()) { stream.getTracks().forEach(t => t.stop()); return; }
     c.stream = stream;
     const v = $('#fa-video');
     v.srcObject = stream;
-    await v.play();
+    await v.play().catch(() => {});
     if (!live()) return;
-    const caps = stream.getVideoTracks()[0].getCapabilities?.() || {};
+    const track = stream.getVideoTracks()[0];
+    const caps = track.getCapabilities?.() || {};
     if (caps.torch) $('#fa-torch').hidden = false;
+    if (caps.focusMode?.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+    const started = Date.now();
+    let fails = 0, hinted = false;
     while (live()) {
-      const codes = await det.detect(v).catch(() => []);
+      let codes = [];
+      if (v.readyState >= 2 && v.videoWidth) {
+        try { codes = await det.detect(v); fails = 0; }
+        catch (e) {
+          // The phone's built-in reader can fail on some devices: switch to the backup reader.
+          if (native && ++fails >= 3) { det = await getBackupDetector(); native = false; fails = 0; }
+          else if (!native && ++fails >= 10) throw e;
+        }
+      }
       const hit = codes.find(x => /^\d{8,14}$/.test(x.rawValue));
       if (hit) {
         stopCamera(c);
@@ -405,7 +441,12 @@ async function startScan() {
         await lookupScanned(hit.rawValue);
         return;
       }
-      await new Promise(r => setTimeout(r, 150));
+      if (!hinted && Date.now() - started > 15000) {
+        hinted = true;
+        const h = $('#fa-scan-hint');
+        if (h) h.textContent = 'Not reading? Hold the barcode flat, 10–20 cm away, in good light — or type the number below.';
+      }
+      await new Promise(r => setTimeout(r, native ? 150 : 250));
     }
   } catch (e) {
     if (stream && c.stream !== stream) stream.getTracks().forEach(t => t.stop());
@@ -415,7 +456,7 @@ async function startScan() {
     c.scan = false; c.tab = 'search';
     c.status = e.name === 'NotAllowedError'
       ? 'Camera access was blocked. In Chrome: tap the icon left of the address (or App info → Permissions) and allow the camera, then try again.'
-      : 'Could not start the camera (' + (e.message || e.name) + '). You can type the barcode number here instead.';
+      : 'Could not start the scanner (' + (e.message || e.name) + '). You can type the barcode number here instead.';
     renderAdd();
   }
 }
@@ -558,7 +599,8 @@ function amountStep() {
     <div class="row"><button type="button" class="btn primary" data-fa="add">Add to diary</button></div>`;
 }
 const scannerHtml = () => `<div class="scanner"><video id="fa-video" playsinline muted autoplay></video><div class="scan-frame"></div></div>
-  <p class="small muted" style="margin:0;text-align:center">Point the camera at the barcode. It scans automatically.</p>
+  <p class="small muted" id="fa-scan-hint" style="margin:0;text-align:center">Point the camera at the barcode. It scans automatically.</p>
+  <form class="row scan-type" id="fa-code-form" autocomplete="off"><input id="fa-code" inputmode="numeric" pattern="[0-9]*" placeholder="Or type the barcode number" maxlength="14"><button class="btn">Find</button></form>
   <div class="row" style="justify-content:center">
     <button type="button" class="btn" data-fa="scan-stop">Cancel</button>
     <button type="button" class="btn" id="fa-torch" data-fa="torch" hidden>🔦 Light</button>
@@ -742,6 +784,13 @@ function addDialogKey(e) {
   else if (e.target.id === 'fa-ai' && !e.shiftKey) { e.preventDefault(); runEstimate(); }
 }
 function addDialogSubmit(e) {
+  if (addCtx && e.target.id === 'fa-code-form') {
+    e.preventDefault();
+    const code = ($('#fa-code').value || '').replace(/\D/g, '');
+    if (code.length < 8) { toast('A barcode has 8–14 digits'); return; }
+    addCtx.scanId = null; stopCamera(addCtx); lookupScanned(code);
+    return;
+  }
   if (!addCtx || e.target.id !== 'fa-manual') return;
   e.preventDefault();
   const fd = new FormData(e.target), v = Object.fromEntries([...fd.entries()].map(([k, x]) => [k, String(x).trim()]));

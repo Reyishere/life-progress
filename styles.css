@@ -790,3 +790,7 @@ dialog::backdrop { background: rgba(3, 4, 8, .6); backdrop-filter: blur(4px); -w
 .empty-day .i { color: var(--accent); width: 28px; height: 28px; }
 .capture-row [data-action=food-scan] { background: var(--panel-2); color: var(--accent); border-color: rgba(163, 255, 94, .35); }
 @media (max-width: 760px) { .capture-row { gap: 8px; } .capture-row .btn { font-size: .9rem; padding: 8px 6px; } }
+
+/* Scanner: type the number instead */
+.scan-type { gap: 8px; flex-wrap: nowrap; }
+.scan-type input { flex: 1; min-width: 0; }
