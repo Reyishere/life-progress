@@ -282,6 +282,8 @@ registerCs({
   [/^(\d+) habits?$/, (_, n) => `${n} ${plCs(n, 'návyk', 'návyky', 'návyků')}`],
   [/^(\d+) habits? with a reminder$/, (_, n) => `${n} ${plCs(n, 'návyk', 'návyky', 'návyků')} s připomínkou`],
   [/^(.+) added to (.+) ✓$/, (_, a, b) => `${a} → ${b} ✓`],
+  [/^(\d+)% of day$/, (_, n) => `${n} % dne`],
+  [/^P ([\d.,]+) g$/, (_, n) => `B ${n} g`], [/^C ([\d.,]+) g$/, (_, n) => `S ${n} g`], [/^F ([\d.,]+) g$/, (_, n) => `T ${n} g`],
   [/^Auto \((.+)\)$/, (_, m) => `Automaticky (${T(m)})`],
   [/^(\d+) (?:days?) left$/, (_, n) => `zbývá ${n} ${dni(n)}`],
   [/^(\d+)d left$/, (_, n) => `zbývá ${n} d`], [/^(\d+)d overdue$/, (_, n) => `${n} d po termínu`], [/^due today$/, () => 'termín dnes'], [/^due (.+)$/, (_, d) => `termín ${d}`],

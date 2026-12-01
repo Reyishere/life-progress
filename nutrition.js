@@ -999,10 +999,18 @@ views.food = () => {
         const es = entries.filter(e => e.meal === id).sort((a, b) => (a.t || '').localeCompare(b.t || ''));
         if (!es.length) return '';
         const mt = es.reduce((s, e) => s + e.kcal, 0);
+        // Macro stripe: how this meal's calories split into protein / carbs / fat, and its share of the day.
+        const mp = es.reduce((s, e) => s + (e.protein || 0), 0), mc = es.reduce((s, e) => s + (e.carbs || 0), 0), mf = es.reduce((s, e) => s + (e.fat || 0), 0);
+        const pk = mp * 4, ck = mc * 4, fk = mf * 9, share = tot.kcal ? Math.round(mt / tot.kcal * 100) : 0;
+        const stripe = pk + ck + fk > 0 ? `<div class="meal-mac">
+            <div class="mm-bar" aria-hidden="true"><span class="mm-p" style="flex:${pk.toFixed(1)}"></span><span class="mm-c" style="flex:${ck.toFixed(1)}"></span><span class="mm-f" style="flex:${fk.toFixed(1)}"></span></div>
+            <div class="mm-legend small muted num"><span><i class="mm-dot p"></i>P ${r1(mp)} g</span><span><i class="mm-dot c"></i>C ${r1(mc)} g</span><span><i class="mm-dot f"></i>F ${r1(mf)} g</span><span class="mm-share">${share}% of day</span></div>
+          </div>` : '';
         return `<div class="card">
           <div class="card-head"><h2>${icn} ${label}</h2>
             <div class="row"><span class="small muted num">${fmtKcal(mt)} kcal</span>
               <button class="icon-btn" title="Save as a meal for quick re-use" data-action="food-save-meal" data-id="${id}">☆</button></div></div>
+          ${stripe}
           ${es.map(e => `<button class="entry-row" data-action="food-edit" data-id="${e.id}" title="Tap to change or remove">
               ${e.t ? `<span class="er-time num">${esc(e.t)}</span>` : ''}
               <span class="er-main"><span>${esc(e.name)}</span><span class="small muted num">${r1(e.grams)} ${e.waterId ? 'ml' : 'g'} · P ${r1(e.protein)} · C ${r1(e.carbs)} · F ${r1(e.fat)}</span></span>

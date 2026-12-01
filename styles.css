@@ -966,3 +966,18 @@ a { text-decoration: none; }
 .set-row .chev { flex-shrink: 0; width: 18px; height: 18px; color: var(--muted); }
 .set-row[data-danger] .set-ic { background: rgba(255, 92, 122, .14); color: var(--bad); }
 .set-row[data-danger] b { color: var(--bad); }
+
+/* Meal cards: macro stripe (share of calories from protein / carbs / fat) + share of the day */
+.meal-mac { margin: -2px 0 10px; }
+.mm-bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; gap: 2px; background: rgba(255, 255, 255, .05); }
+.mm-bar span { min-width: 3px; border-radius: 3px; transform-origin: left; animation: mm-grow .6s cubic-bezier(.2, .8, .2, 1) both; }
+.mm-p { background: linear-gradient(90deg, #a3ff5e, #5effc4); }
+.mm-c { background: linear-gradient(90deg, #3dd9ff, #7b61ff); }
+.mm-f { background: linear-gradient(90deg, #ffd23d, #ff9f43); }
+@keyframes mm-grow { from { transform: scaleX(0); } }
+.mm-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: .74rem; }
+.mm-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.mm-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.mm-dot.p { background: #a3ff5e; } .mm-dot.c { background: #3dd9ff; } .mm-dot.f { background: #ffb341; }
+.mm-share { margin-left: auto; color: var(--text); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .mm-bar span { animation: none; } }
