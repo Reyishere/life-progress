@@ -1011,3 +1011,9 @@ a { text-decoration: none; }
 
 /* Photo AI: camera first, gallery as a small option */
 .ph-gal { align-self: center; cursor: pointer; font-size: .85rem; }
+
+/* Photo AI: tips and low-confidence marker */
+.photo-tips { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: 14px; background: var(--panel); border: 1px solid var(--border); color: var(--muted); }
+.photo-tips b { color: var(--text); margin-bottom: 2px; }
+.photo-tips span::before { content: '•'; color: var(--accent); margin-right: 6px; }
+.conf-low { display: inline-block; font-size: .66rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #ffb341; background: rgba(255, 179, 65, .14); border-radius: 99px; padding: 1px 7px; margin-left: 4px; vertical-align: middle; }

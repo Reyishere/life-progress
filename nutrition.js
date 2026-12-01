@@ -246,6 +246,7 @@ async function offBarcode(code) {
 }
 
 /* ---------- AI meal estimate ---------- */
+// The AI gives per-100 g values and grams; the app does the multiplication, so totals always add up.
 const MEAL_SCHEMA = {
   type: 'object',
   properties: {
@@ -254,10 +255,11 @@ const MEAL_SCHEMA = {
       items: {
         type: 'object',
         properties: {
-          name: { type: 'string' }, grams: { type: 'number' }, kcal: { type: 'number' },
-          protein: { type: 'number' }, carbs: { type: 'number' }, fat: { type: 'number' },
+          name: { type: 'string' }, grams: { type: 'number' },
+          kcal_100g: { type: 'number' }, protein_100g: { type: 'number' }, carbs_100g: { type: 'number' }, fat_100g: { type: 'number' },
+          confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
         },
-        required: ['name', 'grams', 'kcal', 'protein', 'carbs', 'fat'],
+        required: ['name', 'grams', 'kcal_100g', 'protein_100g', 'carbs_100g', 'fat_100g', 'confidence'],
         additionalProperties: false,
       },
     },
@@ -266,26 +268,63 @@ const MEAL_SCHEMA = {
   required: ['items', 'note'],
   additionalProperties: false,
 };
-const ESTIMATE_PROMPT = `You estimate the nutrition of meals for a food diary. The user describes what they ate, often in Czech or English, sometimes with Czech dishes (e.g. svíčková, knedlíky, guláš, smažený sýr, chlebíček).
-For each distinct food or drink, return one item with: a short name in the user's language, the estimated amount in grams (use ml ≈ g for drinks), and kcal, protein, carbs and fat in grams FOR THAT AMOUNT (not per 100 g).
-If no amount is given, assume a typical adult portion in a Czech household or restaurant. Split composite dishes into their main parts when that is more accurate (e.g. svíčková: sauce, beef, knedlíky).
-In "note", say in one short sentence which assumptions matter most (portion sizes, cooking fat). If the text is not about food, return no items and explain in the note.`;
+const ESTIMATE_PROMPT = `You are a precise sports nutritionist estimating meals for a food diary. Users write in Czech or English and often eat Czech food (e.g. svíčková, knedlíky, guláš, smažený sýr, chlebíček, řízek, bramborový salát).
+For each distinct food or drink return one item:
+- name: short, in the user's language, specific (e.g. "Kuřecí prsa grilovaná", "Rýže vařená", not just "maso").
+- grams: the amount eaten (ml ≈ g for drinks). Use the user's amounts when given.
+- kcal_100g, protein_100g, carbs_100g, fat_100g: values PER 100 g of the food AS EATEN (cooked rice ≈ 130 kcal, not dry rice ≈ 360). Use standard food-composition values (USDA / Czech tables).
+- confidence: high (clear food and amount), medium, or low (hard to see or guess).
+Rules: if no amount is given, assume a typical adult portion in a Czech household or restaurant. Split composite dishes into parts when that is more accurate (svíčková → sauce, beef, knedlíky). Include cooking oil, butter, sauces, dressings and sugar in drinks as separate items when they add meaningful calories — these are the most commonly missed calories. Don't invent foods that aren't there.
+If the user lists their own foods or past corrections, use them: their own foods' values are exact, and corrections show how their real portions compare to your guesses.
+note: one short sentence on the assumptions that matter most (portion size, cooking fat, what was unclear). If the input isn't food, return no items and explain in the note.`;
+const PHOTO_PROMPT = ESTIMATE_PROMPT + `
+
+The user sends a PHOTO of the meal (plus maybe a note — the note always wins over what you see). Work carefully, step by step:
+1. Identify every food and drink, including sauces, toppings, oil sheen, butter, dressings, drinks in the background.
+2. Find a size reference: dinner plate ≈ 26–28 cm, side plate ≈ 20 cm, bowl ≈ 15 cm, fork ≈ 19 cm, knife ≈ 22 cm, spoon ≈ 17 cm, adult hand ≈ 18 cm long, standard can 330 ml, glass ≈ 250 ml.
+3. Estimate each item's volume or area and thickness from that reference, then convert to grams with realistic densities (cooked rice ~0.8 g/ml, mashed potato ~1.0, meat ~1.05, leafy salad ~0.1, sauce ~1.0).
+4. Judge the cooking method (fried, breaded, grilled, boiled) and add the fat it implies; a fried or breaded item absorbs about 10–15 % of its weight in oil.
+5. Packaged products: if a brand or label is visible, use that product's real values.
+Camera angle shrinks food seen from the side — correct for perspective. If something is partly hidden or ambiguous, pick the most likely option, mark it low confidence and mention it in the note.`;
+
+// Turn the AI's answer into diary items: amounts × per-100 g values, with a sanity check on calories.
+function mealFromAi(data) {
+  return {
+    note: data.note,
+    items: data.items.filter(it => it.grams > 0).map(it => {
+      const g = Math.max(1, Math.round(it.grams)), k = g / 100;
+      const p = Math.max(0, it.protein_100g), c = Math.max(0, it.carbs_100g), f = Math.max(0, it.fat_100g);
+      // Calories can't be lower than the macros allow (alcohol can make them higher, so only fix "too low").
+      const atw = p * 4 + c * 4 + f * 9;
+      const k100 = Math.max(0, it.kcal_100g) < atw * 0.85 ? atw : Math.max(0, it.kcal_100g);
+      return { name: it.name, grams: g, kcal: Math.round(k100 * k), protein: r1(p * k), carbs: r1(c * k), fat: r1(f * k), conf: it.confidence, on: true };
+    }),
+  };
+}
+// Context that makes estimates personal: the user's own foods and how they corrected past guesses.
+function aiPersonalContext() {
+  const n = nut(), L = [];
+  const foods = [...n.foods].sort((a, b) => (b.uses || 0) - (a.uses || 0)).slice(0, 25);
+  if (foods.length) L.push('My own foods (exact values per 100 g): ' + foods.map(f => `${f.name}${f.brand ? ' (' + f.brand + ')' : ''}: ${f.per.kcal} kcal, P ${f.per.protein}, C ${f.per.carbs}, F ${f.per.fat}`).join('; ') + '.');
+  const cal = (n.aiCal || []).slice(-15);
+  if (cal.length) L.push('My past corrections of your portion guesses (your guess → what I really ate): ' + cal.map(x => `${x.n} ${x.ai} g → ${x.g} g`).join('; ') + '.');
+  return L.length ? '\n\n' + L.join('\n') : '';
+}
 
 function aiItemsHtml() {
   const c = addCtx, items = c.ai?.items || [];
   if (!items.length || c.aiSource !== c.tab) return ''; // results belong to the tab that asked for them
   return `<div class="food-list">${items.map((it, i) => `<label class="ai-item"><input type="checkbox" data-fa-ai="on" data-i="${i}" ${it.on ? 'checked' : ''}>
-      <span class="fr-name">${esc(it.name)}</span>
+      <span class="fr-name">${esc(it.name)}${it.conf === 'low' ? ' <span class="conf-low" title="Hard to see — check the amount">check</span>' : ''}</span>
       <input type="text" inputmode="decimal" autocomplete="off" class="grams-in" data-fa-ai="grams" data-i="${i}" value="${it.grams}" min="1" step="any" aria-label="grams"><span class="muted small">g</span>
       <span class="fr-meta" id="fa-ai-m${i}">${fmtKcal(it.kcal)} kcal · P ${it.protein} · C ${it.carbs} · F ${it.fat}</span></label>`).join('')}</div>
     <p class="small muted" style="margin:0">${esc(c.ai.note || '')}</p>
     <div class="row"><button type="button" class="btn primary" data-fa="ai-add">Add selected</button><span class="muted small" id="fa-ai-total"></span></div>`;
 }
 
-const PHOTO_PROMPT = ESTIMATE_PROMPT + `
-The user sends a PHOTO of their meal (and maybe a short note, which overrides what you see). Identify every visible food and drink. Estimate grams from visual cues: plate size (a standard dinner plate is ~26 cm), cutlery, packaging, typical portions. Account for visible cooking fat, sauces and dressings. If you're unsure what something is, pick the most likely option and say so in the note.`;
 const LABEL_PROMPT = `You read nutrition labels from photos of food packaging (often Czech: "Výživové údaje", "Energetická hodnota", "Bílkoviny", "Sacharidy", "Tuky").
 Return the values PER 100 g (or per 100 ml). If only per-serving values are shown, convert to per 100 g using the serving size. Energy in kcal (if only kJ is shown, divide by 4.184).
+Read digits carefully (decimal commas, e.g. "3,5" = 3.5). Carbs = total carbohydrates ("Sacharidy"), not "z toho cukry"; fat = total fat ("Tuky"), not "z toho nasycené". Check that kcal ≈ 4×protein + 4×carbs + 9×fat; if not, re-read the numbers.
 name: the product name if visible, otherwise a short description in the label's language. brand: if visible, else "". serving_g: the stated serving/portion size in grams, or 0 if none.
 readable: false if the label isn't readable; then explain in note. note: one short sentence about anything uncertain.`;
 const LABEL_SCHEMA = {
@@ -299,7 +338,7 @@ const LABEL_SCHEMA = {
   additionalProperties: false,
 };
 async function photoContent(blob, text) {
-  const img = await resizeImage(blob, 1024, 0.8); // keeps cost and upload size small
+  const img = await resizeImage(blob, 1568, 0.88); // the AI's full detail size: sharper portions and label text
   return [
     { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await blobToB64(img.blob) } },
     { type: 'text', text },
@@ -308,22 +347,18 @@ async function photoContent(blob, text) {
 async function estimateMealPhoto(blob, note) {
   const msg = await callClaude({
     system: PHOTO_PROMPT,
-    messages: [{ role: 'user', content: await photoContent(blob, note ? `My note: ${note}` : 'Estimate this meal.') }],
-    onText: () => {}, effort: 'medium',
+    messages: [{ role: 'user', content: await photoContent(blob, (note ? `My note: ${note}` : 'Estimate this meal.') + aiPersonalContext()) }],
+    onText: () => {}, effort: 'high', // best accuracy for photos (takes a few seconds longer)
     format: { type: 'json_schema', schema: MEAL_SCHEMA },
   });
   if (msg.stop_reason === 'refusal') throw new Error('The AI declined to analyze this photo.');
-  const data = JSON.parse(textOf(msg.content));
-  return {
-    note: data.note,
-    items: data.items.map(it => ({ ...it, grams: Math.max(1, Math.round(it.grams)), kcal: Math.round(it.kcal), protein: r1(it.protein), carbs: r1(it.carbs), fat: r1(it.fat), on: true })),
-  };
+  return mealFromAi(JSON.parse(textOf(msg.content)));
 }
 async function readLabelPhoto(blob) {
   const msg = await callClaude({
     system: LABEL_PROMPT,
     messages: [{ role: 'user', content: await photoContent(blob, 'Read this nutrition label.') }],
-    onText: () => {}, effort: 'low',
+    onText: () => {}, effort: 'medium',
     format: { type: 'json_schema', schema: LABEL_SCHEMA },
   });
   if (msg.stop_reason === 'refusal') throw new Error('The AI declined to read this photo.');
@@ -333,17 +368,13 @@ async function readLabelPhoto(blob) {
 async function estimateMeal(text) {
   const msg = await callClaude({
     system: ESTIMATE_PROMPT,
-    messages: [{ role: 'user', content: text }],
+    messages: [{ role: 'user', content: text + aiPersonalContext() }],
     onText: () => {},
-    effort: 'low',
+    effort: 'medium',
     format: { type: 'json_schema', schema: MEAL_SCHEMA },
   });
   if (msg.stop_reason === 'refusal') throw new Error('The AI declined to estimate this.');
-  const data = JSON.parse(textOf(msg.content));
-  return {
-    note: data.note,
-    items: data.items.map(it => ({ ...it, grams: Math.max(1, Math.round(it.grams)), kcal: Math.round(it.kcal), protein: r1(it.protein), carbs: r1(it.carbs), fat: r1(it.fat), on: true })),
-  };
+  return mealFromAi(JSON.parse(textOf(msg.content)));
 }
 
 /* ---------- Logging ---------- */
@@ -693,10 +724,11 @@ function tabBody() {
       <label class="chip-btn ph-gal">🖼 ${c.photoUrl ? 'Use another photo from the gallery' : 'Or choose from the gallery'}<input type="file" accept="image/*" id="fa-photo-gal" hidden></label>
       ${label
         ? `<p class="small muted" style="margin:0">Photograph the nutrition table on the package, ideally the “per 100 g” column. The product is saved to My foods${c.manualBarcode ? ` with barcode ${esc(c.manualBarcode)}, so scanning finds it next time` : ''}.</p>`
-        : `<input id="fa-pnote" placeholder="Optional details: “200 g rice”, “fried in butter”, “I ate half”" value="${esc(c.pnote || '')}">`}
+        : `${c.photoUrl ? '' : `<div class="photo-tips small"><b>📸 For the best estimate</b><span>Whole plate in the frame, from about 45° above</span><span>A fork, hand or can next to it for size</span><span>Good light, no flash glare</span><span>Mention hidden things below: oil, butter, sugar, “I ate half”</span></div>`}
+          <input id="fa-pnote" placeholder="Optional details: “200 g rice”, “fried in butter”, “I ate half”" value="${esc(c.pnote || '')}">`}
       <div><button type="button" class="btn primary" data-fa="analyze" ${!c.photoBlob || c.busy ? 'disabled' : ''}>${c.busy ? 'Analyzing…' : label ? '✦ Read label' : '✦ Estimate meal'}</button></div>
       ${c.busy ? skeletonRows(label ? 2 : 3) : err + (!label ? aiItemsHtml() : '')}
-      <p class="small muted" style="margin:0">The photo is sent to the AI only to analyze it and isn’t stored by the app. About 1–2 cents per photo.</p>`;
+      <p class="small muted" style="margin:0">The photo is sent to the AI only to analyze it and isn’t stored by the app. About 2–4 cents per photo.</p>`;
   }
   // manual
   return `${c.manualNote ? `<p class="callout small" style="margin:0">${esc(c.manualNote)}</p>` : ''}
@@ -806,6 +838,9 @@ async function addDialogClick(e) {
     const items = c.ai.items.filter(i => i.on);
     if (!items.length) { toast('Select at least one item'); return; }
     items.forEach(it => logRaw(it, ctxMeal(c), c.date, c.time));
+    // Learn: remember amounts the user corrected (by more than 10 %), so future guesses fit their portions.
+    const fixes = items.filter(it => it.base && Math.abs(it.grams - it.base.grams) / it.base.grams > 0.1).map(it => ({ n: it.name, ai: it.base.grams, g: it.grams }));
+    if (fixes.length) n.aiCal = [...(n.aiCal || []), ...fixes].slice(-20);
     afterAdd(`Added ${items.length} item${items.length > 1 ? 's' : ''} ✓`);
   }
 }
