@@ -1226,6 +1226,7 @@ function nutritionFindings(days, add) {
 function nutritionSnapshot() {
   const n = nut(), t = n.targets, L = ['', '## Nutrition'];
   if (n.profile) L.push(`Profile: ${n.profile.sex === 'f' ? 'female' : 'male'}, ${n.profile.age} y, ${n.profile.height} cm, goal: ${n.profile.goal} weight.`);
+  if (typeof currentDiet === 'function') { const d = currentDiet(); L.push(`Chosen diet: ${d.name[0]} (${d.tag[0]}). Suggest foods and meals that fit it.`); }
   L.push(t ? `Daily targets: ${t.kcal} kcal, protein ${t.protein} g, carbs ${t.carbs} g, fat ${t.fat} g.` : 'No calorie targets set.');
   const days = lastNDays(14).filter(d => dayTotals(d).kcal > 0);
   if (days.length) {

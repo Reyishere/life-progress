@@ -981,3 +981,30 @@ a { text-decoration: none; }
 .mm-dot.p { background: #a3ff5e; } .mm-dot.c { background: #3dd9ff; } .mm-dot.f { background: #ffb341; }
 .mm-share { margin-left: auto; color: var(--text); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .mm-bar span { animation: none; } }
+
+/* Diets */
+.food-rings > .diet-bar { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; }
+.diet-chip { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 99px; border: 1px solid rgba(163, 255, 94, .3); background: var(--accent-soft); color: var(--text); font: inherit; font-size: .88rem; cursor: pointer; }
+.diet-chip b { color: var(--accent); }
+.diet-ideas { display: flex; flex-direction: column; gap: 6px; }
+.food-ideas { display: flex; flex-wrap: wrap; gap: 6px; }
+.food-idea { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 99px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font: inherit; font-size: .84rem; cursor: pointer; }
+.food-idea:active { transform: scale(.95); }
+.food-idea.off { cursor: default; color: var(--muted); background: rgba(255, 92, 122, .07); border-color: rgba(255, 92, 122, .2); }
+.diet-list { display: flex; flex-direction: column; gap: 8px; }
+.diet-card { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.diet-card.on { border-color: rgba(163, 255, 94, .55); background: var(--accent-soft); }
+.diet-card:active { transform: scale(.98); }
+.dc-e { font-size: 1.7rem; flex-shrink: 0; width: 40px; text-align: center; }
+.dc-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.dc-cur { font-size: .66rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--on-accent); background: var(--accent); padding: 1px 7px; border-radius: 99px; margin-left: 4px; vertical-align: middle; }
+.dc-mini { font-size: .72rem; color: var(--accent); }
+.diet-card .chev { flex-shrink: 0; width: 18px; height: 18px; color: var(--muted); }
+.dt-box { padding: 12px 14px; margin: 0; }
+.dt-macros .mm-bar { height: 10px; border-radius: 5px; margin-top: 8px; }
+.dt-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (max-width: 420px) { .dt-two { grid-template-columns: 1fr; } }
+.dt-note { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--border); }
+.dt-note.good { background: rgba(163, 255, 94, .06); }
+.dt-note.warn { background: rgba(255, 179, 65, .07); }
+.dt-actions { gap: 8px; }

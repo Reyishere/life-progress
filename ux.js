@@ -216,6 +216,7 @@ const MACRO_GRADS = { protein: ['#a3ff5e', '#5effc4'], carbs: ['#3dd9ff', '#7b61
 function macroRingsCard(k) {
   const t = nut().targets, tot = dayTotals(k);
   return `<div class="card food-rings">
+    ${typeof dietBar === 'function' ? dietBar(k) : ''}
     ${macroRing({ eaten: tot.kcal, target: t?.kcal ?? null, unit: 'kcal', label: 'Calories', grad: ['#ff6b3d', '#ffb341'], size: 'lg' })}
     <div class="mrings-small">${MACROS.map(([id, l]) => macroRing({ eaten: tot[id], target: t?.[id] ?? null, unit: 'g', label: l, grad: MACRO_GRADS[id] })).join('')}</div>
     <div class="row food-rings-act">
@@ -280,6 +281,7 @@ views.settings = () => {
   <div class="set-wrap">
   ${setSection('Profile & targets', [
     setRow({ ic: 'target', title: 'Food targets', sub: t ? `${fmtKcal(t.kcal)} kcal · P ${t.protein} · C ${t.carbs} · F ${t.fat} g` : 'Not set yet', action: 'food-targets-manual', attrs: t ? '' : 'data-first="1"' }),
+    setRow({ ic: 'utensils', title: 'Diet', sub: `${currentDiet().e} ${dName(currentDiet())}`, action: 'diet-view', attrs: 'data-id=""' }),
     setRow({ ic: 'sparkles', title: 'Recalculate from my body', sub: 'Age, height, weight, activity, goal', action: 'food-targets' }),
     setRow({ ic: 'droplet', title: 'Water goal', sub: fmtL(waterGoal()), action: 'water-goal' }),
     setRow({ ic: 'moon', title: 'Sleep, steps & cardio goals', sub: `${sleepGoal()} h sleep · ${stepsGoal().toLocaleString()} steps`, action: 'act-goals' }),
