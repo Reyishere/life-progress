@@ -621,9 +621,9 @@ async function toggleTorch() {
 /* ---------- Add-food dialog ---------- */
 let addCtx = null;
 // One tap from Today/Food: open the dialog on the Photo (AI) tab and go straight to camera/gallery.
-function startPhotoAdd(date) {
+function startPhotoAdd(date, mode = 'meal') {
   openAddFood(date);
-  addCtx.tab = 'photo'; addCtx.photoMode = 'meal';
+  addCtx.tab = 'photo'; addCtx.photoMode = mode;
   renderAdd();
   if (getKey()) $('#fa-photo')?.click(); // still inside the tap, so Android allows opening the picker
 }
@@ -879,6 +879,7 @@ function addDialogInput(e) {
     if (c.photoUrl) URL.revokeObjectURL(c.photoUrl);
     c.photoBlob = t.files[0]; c.photoUrl = URL.createObjectURL(t.files[0]); c.ai = null; c.aiErr = '';
     renderAdd();
+    if (c.photoMode === 'label') runPhoto(); // a label needs no extra details: read it straight away
     return;
   }
   if (t.id === 'fa-pnote') { c.pnote = t.value; return; }
@@ -984,6 +985,7 @@ views.food = () => {
     <button class="btn primary add-food-btn" data-action="food-add">${icon('plus')} Add food</button>
     ${canScan() ? `<button class="btn primary" data-action="food-scan">${icon('scan')} Scan</button>` : ''}
     <button class="btn primary" data-action="food-photo">${icon('camera')} Photo AI</button>
+    <button class="btn primary" data-action="food-label">${icon('label')} Label</button>
   </div>
 
   <div class="card food-summary">
@@ -1071,6 +1073,7 @@ Object.assign(actions, {
   'food-add': () => openAddFood(foodDate),
   'food-scan': () => { openAddFood(foodDate); startScan(); },
   'food-photo': () => startPhotoAdd(foodDate),
+  'food-label': () => startPhotoAdd(foodDate, 'label'),
   'food-targets': (d, el, e) => { e.preventDefault(); targetsForm(); },
   'food-targets-manual': () => targetsManual(),
   'food-del': d => {

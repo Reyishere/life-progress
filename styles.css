@@ -731,8 +731,8 @@ input[type=range] { background: transparent; border: 0; }
 .findings li { background: var(--panel-2); }
 .callout { background: var(--accent-soft); }
 .lang-switch { background: var(--panel-2); border-color: var(--border); }
-.capture-row .btn:last-child { background: linear-gradient(135deg, #ff8a3d, #ff5c7a); border-color: transparent; color: #fff; }
-.capture-row .btn:last-child:hover { box-shadow: 0 0 24px rgba(255, 106, 80, .4); }
+.capture-row [data-action=food-photo] { background: linear-gradient(135deg, #ff8a3d, #ff5c7a); border-color: transparent; color: #fff; }
+.capture-row [data-action=food-photo]:hover { box-shadow: 0 0 24px rgba(255, 106, 80, .4); }
 
 /* Food, habits, misc */
 .day { background: rgba(255, 255, 255, .04); border-color: var(--border); }
@@ -828,3 +828,12 @@ a { text-decoration: none; }
 .weigh-row:active { transform: scale(.98); }
 .weigh-row .small { text-align: right; }
 .weigh-row .i { width: 16px; height: 16px; color: var(--muted); }
+
+/* Food capture buttons: Add food on its own row on phones, then Scan · Photo AI · Label */
+.capture-row [data-action=food-label] { background: linear-gradient(135deg, #3dd9ff, #7b61ff); border-color: transparent; color: #fff; }
+.capture-row [data-action=food-label]:hover { box-shadow: 0 0 24px rgba(91, 140, 255, .4); }
+.quick[data-action=today-label] .quick-ic { color: #3dd9ff; }
+@media (max-width: 760px) {
+  .capture-row { flex-wrap: wrap; }
+  .capture-row .add-food-btn { flex: 1 0 100%; }
+}

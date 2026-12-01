@@ -68,6 +68,7 @@ registerCs({
   'Edit weight': 'Upravit váhu', 'Log weight': 'Zapsat váhu', 'Weight (kg) — decimals like 82.4 are fine': 'Váha (kg) — můžeš psát desetinná čísla, např. 82,4',
   'Enter your weight in kg, e.g. 82.4': 'Zadej váhu v kg, např. 82,4', 'e.g. 82.4': 'např. 82,4', 'Weight entry deleted': 'Záznam váhy smazán',
   'The date can’t be in the future': 'Datum nemůže být v budoucnu',
+  'Label': 'Etiketa',
   'Add food': 'Přidat jídlo', 'Nothing logged yet': 'Zatím nic zapsáno', 'Auto (by time)': 'Automaticky (podle času)',
   "Tap to add food. It's sorted into breakfast, lunch, dinner or snacks by the time you ate.": 'Klepni a přidej jídlo. Podle času se zařadí do snídaně, oběda, večeře nebo svačin.',
   'My foods': 'Moje potraviny', 'Manual': 'Ručně', 'Photo (AI)': 'Fotka (AI)', 'Photo AI': 'Foto AI', 'Describe (AI)': 'Popsat (AI)', 'Filter my foods…': 'Hledat v mých potravinách…',

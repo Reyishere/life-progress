@@ -14,6 +14,7 @@ const ICONS = {
   camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/>',
   scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10.5 8v8M14 8v8M17 8v8"/>',
   scale: '<rect x="3" y="3" width="18" height="18" rx="5"/><path d="M7.5 9.5a6 6 0 0 1 9 0"/><path d="M12 9l1.5 2.5"/>',
+  label: '<rect x="5" y="2.5" width="14" height="19" rx="2.5"/><path d="M8.5 7h7M8.5 11h7M8.5 15h4"/>',
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
   smile: '<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/>',
   book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>',
@@ -84,6 +85,7 @@ views.today = () => {
   const quick = [
     canScan() ? ['today-scan', 'scan', 'Scan'] : null,
     ['today-foodphoto', 'camera', 'Photo AI'],
+    ['today-label', 'label', 'Label'],
     ['today-food', 'utensils', 'Food'],
     ['today-water', 'droplet', '+250 ml'],
     ['today-sleep', 'moon', 'Sleep'],
@@ -310,6 +312,7 @@ Object.assign(actions, {
   'set-lang': d => { if (d.id !== LANG) setLang(d.id); },
   'today-day': d => { todayDate = d.date > dkey() ? dkey() : d.date; render(); },
   'today-foodphoto': () => { foodDate = todayDate; startPhotoAdd(todayDate); },
+  'today-label': () => { foodDate = todayDate; startPhotoAdd(todayDate, 'label'); },
   'today-scan': () => { foodDate = todayDate; openAddFood(todayDate); startScan(); },
   'today-food': () => { foodDate = todayDate; openAddFood(todayDate); },
   'today-water': () => { navigator.vibrate?.(15); waterWithCelebration('water', 250, todayDate); toast(`💧 +250 ml · ${fmtL(waterTotal(todayDate))}`); },
