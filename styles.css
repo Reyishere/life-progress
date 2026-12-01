@@ -1017,37 +1017,3 @@ a { text-decoration: none; }
 .photo-tips b { color: var(--text); margin-bottom: 2px; }
 .photo-tips span::before { content: '•'; color: var(--accent); margin-right: 6px; }
 .conf-low { display: inline-block; font-size: .66rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #ffb341; background: rgba(255, 179, 65, .14); border-radius: 99px; padding: 1px 7px; margin-left: 4px; vertical-align: middle; }
-
-/* ===== Smooth day changes (View Transitions) ===== */
-/* Meal stripes grow only when the page opens, not on every redraw. */
-.mm-bar span { animation: none; }
-.page-enter .mm-bar span { animation: mm-grow .6s cubic-bezier(.2, .8, .2, 1) both; }
-/* While changing day: header and strip stay still, the selected day glides, the rest slides. */
-html[data-day-dir] #main { view-transition-name: day-main; }
-html[data-day-dir] #main > .today-head, html[data-day-dir] #main > .page-head { view-transition-name: day-head; }
-html[data-day-dir] .week-strip { view-transition-name: day-strip; }
-html[data-day-dir] .ws-day.on { view-transition-name: day-sel; }
-html[data-day-dir] .nav { view-transition-name: app-nav; }
-::view-transition-group(root) { animation: none; }
-::view-transition-old(root), ::view-transition-new(root) { animation: none; }
-::view-transition-group(day-head), ::view-transition-group(day-strip), ::view-transition-group(app-nav) { animation-duration: 0s; }
-::view-transition-old(day-strip) { animation: none; opacity: 0; }
-::view-transition-new(day-strip) { animation: none; }
-::view-transition-old(app-nav) { animation: none; opacity: 0; }
-::view-transition-new(app-nav) { animation: none; }
-::view-transition-group(day-sel) { animation-duration: .32s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); z-index: 2; }
-::view-transition-old(day-sel), ::view-transition-new(day-sel) { animation-duration: .32s; height: 100%; }
-::view-transition-group(day-main) { animation: none; }
-html[data-day-dir=next]::view-transition-old(day-main) { animation: vt-out-left .2s ease-in both; }
-html[data-day-dir=next]::view-transition-new(day-main) { animation: vt-in-right .3s cubic-bezier(.2, .8, .2, 1) both; }
-html[data-day-dir=prev]::view-transition-old(day-main) { animation: vt-out-right .2s ease-in both; }
-html[data-day-dir=prev]::view-transition-new(day-main) { animation: vt-in-left .3s cubic-bezier(.2, .8, .2, 1) both; }
-@keyframes vt-out-left { to { opacity: 0; transform: translateX(-28px); } }
-@keyframes vt-out-right { to { opacity: 0; transform: translateX(28px); } }
-@keyframes vt-in-right { from { opacity: 0; transform: translateX(28px); } }
-@keyframes vt-in-left { from { opacity: 0; transform: translateX(-28px); } }
-/* Fallback for browsers without View Transitions: a short fade-slide. */
-#main.day-next > *:not(.page-head):not(.today-head):not(.week-strip) { animation: day-in-next .26s cubic-bezier(.2, .8, .2, 1) both; }
-#main.day-prev > *:not(.page-head):not(.today-head):not(.week-strip) { animation: day-in-prev .26s cubic-bezier(.2, .8, .2, 1) both; }
-@keyframes day-in-next { from { opacity: 0; transform: translateX(24px); } }
-@keyframes day-in-prev { from { opacity: 0; transform: translateX(-24px); } }

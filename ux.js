@@ -13,22 +13,13 @@ const DAY_PAGES = {
 };
 let dayAnim = ''; // 'next' / 'prev': which way the page slides after a day change
 
-let dayBusy = null;
 function goDay(page, k, dir) {
   const P = DAY_PAGES[page], today = dkey();
   if (!P || k > today || k === P.get()) return;
-  dir = dir || (k > P.get() ? 'next' : 'prev');
+  dayAnim = dir || (k > P.get() ? 'next' : 'prev');
+  P.set(k);
   navigator.vibrate?.(8);
-  const swap = () => { P.set(k); render(); };
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (!document.startViewTransition || reduce) { dayAnim = reduce ? '' : dir; swap(); return; }
-  // Tapping fast: finish the running transition at once so taps never queue up or stutter.
-  dayBusy?.skipTransition();
-  const root = document.documentElement;
-  root.dataset.dayDir = dir;
-  const vt = dayBusy = document.startViewTransition(swap);
-  vt.ready.catch(() => {}); // skipped (fast taps, app in background): the day still changes, just without animation
-  vt.finished.catch(() => {}).finally(() => { if (dayBusy === vt) { dayBusy = null; delete root.dataset.dayDir; } });
+  render();
 }
 
 // Mon–Sun of the week being viewed; dots mark days with entries. ‹ › move one day.
