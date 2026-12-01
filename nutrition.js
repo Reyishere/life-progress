@@ -373,7 +373,7 @@ function logRaw(item, meal, date, t = nowTime()) {
 // Each camera frame is cut to the area inside the white box (bigger, sharper barcode) and read by
 // Chrome's built-in barcode reader when the phone has one, and by a backup reader (ZXing) as well,
 // so it works even on phones where the built-in reader is missing or silently returns nothing.
-const SCAN_BUILD = 's8';
+const SCAN_BUILD = 's9';
 // Food barcodes end with a check digit: a misread almost always fails this test.
 function validGtin(code) {
   if (!/^(\d{8}|\d{12}|\d{13}|\d{14})$/.test(code)) return false;
@@ -438,11 +438,16 @@ function grabFrame(v, cv, vr) {
   const vw = v.videoWidth, vh = v.videoHeight;
   let sx = 0, sy = 0, sw = vw, sh = vh;
   if (vr.crop) {
+    // Read exactly what is inside the on-screen square (plus a small margin).
     const W = v.clientWidth || vw, H = v.clientHeight || vh;
     const sc = Math.max(W / vw, H / vh); // object-fit: cover
-    const visW = W / sc, visH = H / sc, offX = (vw - visW) / 2, offY = (vh - visH) / 2;
-    sx = offX + visW * 0.04; sw = visW * 0.92;
-    sy = offY + visH * 0.22; sh = visH * 0.56;
+    const offX = (vw - W / sc) / 2, offY = (vh - H / sc) / 2;
+    const fr = document.querySelector('.scan-frame')?.getBoundingClientRect(), vb = v.getBoundingClientRect?.();
+    let fx = W * 0.08, fy = (H - W * 0.84) / 2, fw = W * 0.84, fh = W * 0.84;
+    if (fr && vb && fr.width) { fx = fr.left - vb.left; fy = fr.top - vb.top; fw = fr.width; fh = fr.height; }
+    const m = 0.06 * fw;
+    sx = Math.max(0, offX + (fx - m) / sc); sy = Math.max(0, offY + (fy - m) / sc);
+    sw = Math.min(vw - sx, (fw + 2 * m) / sc); sh = Math.min(vh - sy, (fh + 2 * m) / sc);
   }
   const scale = Math.min(1, 1280 / Math.max(sw, sh));
   cv.width = Math.round(sw * scale); cv.height = Math.round(sh * scale);
