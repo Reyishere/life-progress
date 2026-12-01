@@ -820,3 +820,11 @@ dialog::backdrop { background: rgba(3, 4, 8, .6); backdrop-filter: blur(4px); -w
 :where(a:not([class]):not(.nav a, .nav-more a, .link-list a, .entry a), a.small, .linkbtn):active { transform: scale(.96); }
 .entry a { text-decoration: none; color: var(--text); }
 a { text-decoration: none; }
+
+/* Recent weigh-ins (tap to edit) */
+.weigh-list { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.weigh-row { display: grid; grid-template-columns: 1fr auto 48px 18px; align-items: center; gap: 10px; width: 100%; padding: 10px 12px;
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.weigh-row:active { transform: scale(.98); }
+.weigh-row .small { text-align: right; }
+.weigh-row .i { width: 16px; height: 16px; color: var(--muted); }

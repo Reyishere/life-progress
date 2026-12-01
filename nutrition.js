@@ -276,7 +276,7 @@ function aiItemsHtml() {
   if (!items.length || c.aiSource !== c.tab) return ''; // results belong to the tab that asked for them
   return `<div class="food-list">${items.map((it, i) => `<label class="ai-item"><input type="checkbox" data-fa-ai="on" data-i="${i}" ${it.on ? 'checked' : ''}>
       <span class="fr-name">${esc(it.name)}</span>
-      <input type="number" class="grams-in" data-fa-ai="grams" data-i="${i}" value="${it.grams}" min="1" step="any" aria-label="grams"><span class="muted small">g</span>
+      <input type="text" inputmode="decimal" autocomplete="off" class="grams-in" data-fa-ai="grams" data-i="${i}" value="${it.grams}" min="1" step="any" aria-label="grams"><span class="muted small">g</span>
       <span class="fr-meta" id="fa-ai-m${i}">${fmtKcal(it.kcal)} kcal · P ${it.protein} · C ${it.carbs} · F ${it.fat}</span></label>`).join('')}</div>
     <p class="small muted" style="margin:0">${esc(c.ai.note || '')}</p>
     <div class="row"><button type="button" class="btn primary" data-fa="ai-add">Add selected</button><span class="muted small" id="fa-ai-total"></span></div>`;
@@ -702,11 +702,11 @@ function tabBody() {
     ${c.manualBarcode && getKey() ? `<button type="button" class="btn" data-fa="to-label">📄 Read the label with AI instead</button>` : ''}
     <form id="fa-manual" class="stack" novalidate>
       <label class="field"><span>Food name</span><input name="name" required placeholder="e.g. Grandma’s goulash"></label>
-      <div class="field-row"><label class="field"><span>Amount eaten (g)</span><input name="grams" type="number" step="any" value="100"></label>
-        <label class="field"><span>Calories (kcal)</span><input name="kcal" type="number" step="any"></label></div>
-      <div class="field-row"><label class="field"><span>Protein (g)</span><input name="protein" type="number" step="any" value="0"></label>
-        <label class="field"><span>Carbs (g)</span><input name="carbs" type="number" step="any" value="0"></label></div>
-      <div class="field-row"><label class="field"><span>Fat (g)</span><input name="fat" type="number" step="any" value="0"></label>
+      <div class="field-row"><label class="field"><span>Amount eaten (g)</span><input name="grams" type="text" inputmode="decimal" autocomplete="off" step="any" value="100"></label>
+        <label class="field"><span>Calories (kcal)</span><input name="kcal" type="text" inputmode="decimal" autocomplete="off" step="any"></label></div>
+      <div class="field-row"><label class="field"><span>Protein (g)</span><input name="protein" type="text" inputmode="decimal" autocomplete="off" step="any" value="0"></label>
+        <label class="field"><span>Carbs (g)</span><input name="carbs" type="text" inputmode="decimal" autocomplete="off" step="any" value="0"></label></div>
+      <div class="field-row"><label class="field"><span>Fat (g)</span><input name="fat" type="text" inputmode="decimal" autocomplete="off" step="any" value="0"></label>
         <label class="field"><span>Barcode (optional)</span><input name="barcode" inputmode="numeric" placeholder="for later scanning" value="${esc(c.manualBarcode)}"></label></div>
       <label class="row small"><input type="checkbox" name="save" checked style="width:auto"> Save to My foods for next time</label>
       <div><button class="btn primary" type="submit">Add</button></div>
@@ -722,7 +722,7 @@ function amountStep() {
       <div class="small muted">Per 100 g: ${fmtKcal(f.per.kcal)} kcal · P ${f.per.protein} g · C ${f.per.carbs} g · F ${f.per.fat} g</div>
       ${s.code ? `<div class="small muted scanned-code">Barcode <b class="num no-tr">${esc(s.code)}</b> · <button type="button" class="linkbtn" data-fa="scan">Wrong product? Scan again</button></div>` : ''}</div>
     <div class="row">
-      <label class="field" style="width:130px"><span>Amount (g)</span><input id="fa-grams" type="number" min="1" step="any" value="${s.grams}"></label>
+      <label class="field" style="width:130px"><span>Amount (g)</span><input id="fa-grams" type="text" inputmode="decimal" autocomplete="off" min="1" step="any" value="${s.grams}"></label>
       ${sv ? `<div class="row" style="align-self:flex-end">${[0.5, 1, 2].map(x => `<button type="button" class="btn sm" data-fa="srv" data-x="${x}">${x === 0.5 ? '½' : x}× ${esc(sv.label)}</button>`).join('')}</div>` : ''}
     </div>
     <div class="calc" id="fa-calc">${calcHtml(m)}</div>
@@ -1042,7 +1042,7 @@ views.food = () => {
       <details class="card fold" ${isWide() ? 'open' : ''}>
         <summary><h2>Weight</h2>${wk.length >= 2 ? (() => { const d = n.weight[wk.at(-1)] - n.weight[wk[0]]; return `<span class="small ${d <= 0 ? 'up' : 'muted'}">${d > 0 ? '+' : ''}${r1(d)} kg since ${fmtDate(wk[0])}</span>`; })() : `<span class="small muted">${wToday != null ? wToday + ' kg' : ''}</span>`}<span class="spacer"></span>${icon('right', 'chev')}</summary><div class="fold-body">
         <form id="weight-form" class="row" style="flex-wrap:nowrap">
-          <input name="kg" type="number" step="0.1" min="20" max="400" placeholder="kg" value="${wToday ?? ''}" style="width:110px">
+          <input name="kg" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 82.4" value="${wToday ?? ''}" style="width:110px">
           <button class="btn" type="submit">${wToday != null ? 'Update' : 'Log'} ${k === today ? 'today' : fmtDate(k)}</button>
         </form>
         <div style="margin-top:12px">${wk60.length >= 2 ? (() => {
@@ -1050,6 +1050,7 @@ views.food = () => {
           const lo = Math.floor(Math.min(...vals) - 1), hi = Math.ceil(Math.max(...vals) + 1);
           return lineChart([{ name: 'Weight', color: 'var(--accent)', values: vals }], wk60.map(d => fmtDate(d)), { min: lo, max: hi, ticks: 4 });
         })() : '<p class="small muted" style="margin:0">Log your weight a few times a week (same time of day) to see the trend.</p>'}</div>
+        ${weightHistoryHtml(6)}
         <a href="#photos" class="small" style="display:inline-block;margin-top:10px">📸 Progress photos →</a>
       </div></details>
     </div>
@@ -1059,7 +1060,7 @@ views.food.after = () => {
   $('#weight-form')?.addEventListener('submit', e => {
     e.preventDefault();
     const v = num(new FormData(e.target).get('kg'));
-    if (!v || v < 20 || v > 400) { toast('Enter your weight in kg'); return; }
+    if (!v || v < 20 || v > 400) { toast('Enter your weight in kg, e.g. 82.4'); return; }
     nut().weight[foodDate] = r1(v);
     commit(); toast('Weight saved ✓');
   });

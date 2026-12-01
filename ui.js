@@ -14,6 +14,7 @@ const ICONS = {
   camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/>',
   scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10.5 8v8M14 8v8M17 8v8"/>',
   scale: '<rect x="3" y="3" width="18" height="18" rx="5"/><path d="M7.5 9.5a6 6 0 0 1 9 0"/><path d="M12 9l1.5 2.5"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
   smile: '<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/>',
   book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>',
   target: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
@@ -187,6 +188,7 @@ views.progress = () => {
         const vals = w90.map(d => n.weight[d]);
         return lineChart([{ name: 'Weight', color: 'var(--accent)', values: vals }], w90.map(d => fmtDate(d)), { min: Math.floor(Math.min(...vals) - 1), max: Math.ceil(Math.max(...vals) + 1), ticks: 4 });
       })() : '<p class="muted small" style="margin:0">Log your weight a few times a week to see the trend.</p>'}
+      ${weightHistoryHtml(4)}
       <div class="row" style="margin-top:10px"><button class="btn sm" data-action="today-weight">${icon('scale')} Log weight</button><button class="btn sm" data-action="ph-add">${icon('camera')} Add photos</button></div>
     </div>
 
@@ -272,19 +274,37 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
 setInterval(checkNewDay, 60000);
 
 /* ---------- Actions ---------- */
-function weightForm(date) {
+function weightForm(date = dkey()) {
+  const w = nut().weight, had = w[date] != null;
   openForm({
-    title: `Weight · ${date === dkey() ? 'today' : fmtDate(date)}`,
-    fields: [{ name: 'kg', label: 'Weight (kg)', type: 'number', value: nut().weight[date] ?? latestWeight() ?? '' }],
+    title: had ? 'Edit weight' : 'Log weight',
+    fields: [
+      { name: 'date', label: 'Date', type: 'date', value: date, max: dkey() },
+      { name: 'kg', label: 'Weight (kg) — decimals like 82.4 are fine', type: 'number', value: w[date] ?? latestWeight() ?? '' },
+    ],
     submit: 'Save',
     onSubmit: v => {
-      const kg = num(v.kg);
-      if (!kg || kg < 20 || kg > 400) return 'Enter your weight in kg';
-      nut().weight[date] = r1(kg); commit(); toast('Weight saved ✓');
+      const kg = num(v.kg), d = v.date || date;
+      if (!kg || kg < 20 || kg > 400) return 'Enter your weight in kg, e.g. 82.4';
+      if (d > dkey()) return 'The date can’t be in the future';
+      if (had && d !== date) delete w[date]; // moved to another day
+      w[d] = r1(kg); commit(); toast('Weight saved ✓');
     },
+    onDelete: had ? () => { delete w[date]; commit(); toast('Weight entry deleted'); } : null,
   });
-  const inp = $('#modal [name=kg]');
-  if (inp) { inp.setAttribute('inputmode', 'decimal'); inp.setAttribute('step', '0.1'); }
+}
+// Recent weigh-ins: tap one to fix the number or the date, or delete it.
+function weightHistoryHtml(limit = 6) {
+  const w = nut().weight, ks = Object.keys(w).sort().reverse().slice(0, limit);
+  if (!ks.length) return '';
+  return `<div class="weigh-list">${ks.map((d, i) => {
+    const prev = Object.keys(w).sort().reverse()[i + 1], diff = prev != null ? r1(w[d] - w[prev]) : null;
+    return `<button type="button" class="weigh-row" data-action="weight-edit" data-date="${d}">
+      <span class="no-tr">${dayLabel(d, true)}</span>
+      <b class="num">${String(w[d]).replace('.', LANG === 'cs' ? ',' : '.')} kg</b>
+      <span class="small ${diff == null ? 'muted' : diff <= 0 ? 'up' : 'muted'}">${diff == null || diff === 0 ? '' : (diff > 0 ? '+' : '') + diff}</span>
+      ${icon('edit')}</button>`;
+  }).join('')}</div>`;
 }
 Object.assign(actions, {
   'set-lang': d => { if (d.id !== LANG) setLang(d.id); },
@@ -294,6 +314,7 @@ Object.assign(actions, {
   'today-food': () => { foodDate = todayDate; openAddFood(todayDate); },
   'today-water': () => { navigator.vibrate?.(15); waterWithCelebration('water', 250, todayDate); toast(`💧 +250 ml · ${fmtL(waterTotal(todayDate))}`); },
   'today-weight': () => weightForm(location.hash === '#progress' ? dkey() : todayDate),
+  'weight-edit': d => weightForm(d.date),
   'today-photo': () => openAddPhotos(todayDate),
   'today-journal': () => { journalDate = todayDate; location.hash = '#journal'; },
 });

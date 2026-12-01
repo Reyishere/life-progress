@@ -1,7 +1,7 @@
 /* Service worker: makes the app open offline.
    App files are fetched fresh when online (so updates arrive right away), but if the network
    is slow (>2 s) or offline, the saved copy is used. Other sites (AI, food database) are never cached. */
-const CACHE = 'life-progress-v16';
+const CACHE = 'life-progress-v17';
 const APP_FILES = [
   './', 'index.html', 'styles.css', 'i18n.js', 'i18n-cs.js', 'app.js', 'habits.js', 'activity.js', 'coach.js',
   'nutrition.js', 'physique.js', 'ui.js', 'manifest.webmanifest',

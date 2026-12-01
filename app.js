@@ -21,7 +21,8 @@ const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); r
 const daysBetween = (a, b) => Math.round((parseKey(b) - parseKey(a)) / 86400000);
 const fmtDate = (k, opts = { month: 'short', day: 'numeric' }) => parseKey(k).toLocaleDateString(undefined, opts);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
+// Accepts "82.5" and "82,5" (Czech decimal comma).
+const num = v => { const n = parseFloat(String(v ?? '').trim().replace(',', '.')); return Number.isFinite(n) ? n : null; };
 const round = (v, d = 1) => Math.round(v * 10 ** d) / 10 ** d;
 const lastNDays = n => Array.from({ length: n }, (_, i) => dkey(addDays(new Date(), i - n + 1)));
 
@@ -272,7 +273,7 @@ function fieldHtml(f) {
     return `<div class="field" id="${id}" ${f.hidden ? 'hidden' : ''}><span>${esc(f.label)}</span><div class="day-pick">${['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map((d, i) =>
       `<label><input type="checkbox" name="${f.name}" value="${i}" ${sel.includes(i) ? 'checked' : ''}><span>${d}</span></label>`).join('')}</div></div>`;
   } else {
-    input = `<input id="${id}" name="${f.name}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}" ${f.type === 'number' ? 'step="any" inputmode="decimal"' : ''} placeholder="${esc(f.placeholder || '')}" ${req}>`;
+    input = `<input id="${id}" name="${f.name}" type="${f.type === 'number' ? 'text' : f.type || 'text'}" value="${esc(f.value ?? '')}" ${f.type === 'number' ? 'inputmode="decimal" autocomplete="off"' : ''} placeholder="${esc(f.placeholder || '')}" ${req}>`;
   }
   return `<label class="field" for="${id}" ${f.hidden ? 'hidden' : ''} data-field="${f.name}"><span>${esc(f.label)}</span>${input}${f.hint ? `<small class="muted">${esc(f.hint)}</small>` : ''}</label>`;
 }
