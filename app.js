@@ -1220,12 +1220,30 @@ const actions = {
       },
     });
   },
+  // Tapping an emoji only selects it (tap it again to unselect); Save logs it, Cancel goes back.
   'quick-mood': d => {
-    const k = d.date || dkey();
+    const k = d.date || dkey(), saved = state.journal[k]?.mood || 0;
+    const cur = moodPick?.date === k ? moodPick.v : saved;
+    const v = cur === +d.mood ? 0 : +d.mood;
+    navigator.vibrate?.(8);
+    moodPick = v === saved ? null : { date: k, v };
+    render();
+  },
+  'mood-cancel': () => { moodPick = null; render(); },
+  'mood-save': d => {
+    const k = d.date || dkey(), v = moodPick?.date === k ? moodPick.v : null;
+    moodPick = null;
+    if (v == null) { render(); return; }
     navigator.vibrate?.(15);
-    state.journal[k] = { ...(state.journal[k] || { text: '' }), mood: +d.mood, updated: Date.now() };
-    justMood = +d.mood; commit(); justMood = null;
-    toast('Mood logged ' + MOODS.find(m => m.v === +d.mood).e);
+    if (v) {
+      state.journal[k] = { ...(state.journal[k] || { text: '' }), mood: v, updated: Date.now() };
+      justMood = v; commit(); justMood = null;
+      toast('Mood logged ' + MOODS.find(m => m.v === v).e);
+    } else {
+      const j = state.journal[k];
+      if (j) { delete j.mood; if (!(j.text || '').trim()) delete state.journal[k]; }
+      commit(); toast('Mood removed');
+    }
   },
   'open-entry': (d, el, e) => {
     e.preventDefault(); journalDate = d.date;
@@ -1278,6 +1296,15 @@ document.addEventListener('click', e => {
 function route() { const r = location.hash.slice(1); return views[r] ? r : 'today'; }
 let lastRendered = null, enterTimer = 0;
 let justMood = null; // the mood just picked gets a little "pop"
+let moodPick = null; // a mood tapped on Today but not saved yet: { date, v } (v = 0 means "remove")
+function moodPickerHtml(k, saved) {
+  const pending = moodPick?.date === k, sel = pending ? moodPick.v : (saved || 0);
+  return `<div class="moods mood-row ${pending ? 'picking' : ''}">${MOODS.map(m => `<button class="mood ${sel === m.v ? 'on' : ''}${!pending && saved === m.v && justMood === m.v ? ' pop' : ''}" title="${m.l}" aria-label="${m.l}" data-action="quick-mood" data-mood="${m.v}" data-date="${k}">${m.e}</button>`).join('')}</div>
+    ${pending ? `<div class="mood-confirm"><span class="small">${sel ? `${MOODS[sel - 1].e} <b>${MOODS[sel - 1].l}</b>` : 'Remove this day’s mood?'}</span><span class="spacer"></span>
+      <button class="btn sm ghost" data-action="mood-cancel">Cancel</button>
+      <button class="btn sm primary" data-action="mood-save" data-date="${k}">${sel ? 'Save' : 'Remove'}</button></div>`
+      : saved ? '<p class="small muted mood-hint">Saved ✓ · tap another emoji to change it</p>' : '<p class="small muted mood-hint">Tap an emoji, then Save</p>'}`;
+}
 function render() {
   const r = route();
   const y = window.scrollY;

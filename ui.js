@@ -135,7 +135,7 @@ views.today = () => {
 
   <div class="card">
     <div class="card-head"><h2>How do you feel?</h2>${mood ? `<a href="#journal" class="small" data-action="open-entry" data-date="${k}">Add a note</a>` : ''}</div>
-    <div class="moods mood-row">${MOODS.map(m => `<button class="mood ${mood === m.v ? 'on' : ''}${mood === m.v && justMood === m.v ? ' pop' : ''}" title="${m.l}" aria-label="${m.l}" data-action="quick-mood" data-mood="${m.v}" data-date="${k}">${m.e}</button>`).join('')}</div>
+    ${moodPickerHtml(k, mood)}
   </div>
 
   ${forYouCard(fy)}`;

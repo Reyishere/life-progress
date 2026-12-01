@@ -96,6 +96,8 @@ registerCs({
   'Biggest win': 'Největší výhra', 'Needs attention': 'Chce pozornost', 'Heads up': 'Pozor', 'Did you know?': 'Věděl jsi?', 'Top finding': 'Hlavní zjištění',
   'That’s the main pattern so far. More will appear as your data grows.': 'Zatím je to hlavní vzorec. Další přibudou s víc daty.',
   'Key findings': 'Hlavní zjištění', 'Goal forecasts': 'Předpovědi cílů',
+  'Remove this day’s mood?': 'Odebrat náladu pro tento den?', 'Mood removed': 'Nálada odebrána', 'Saved ✓': 'Uloženo ✓',
+  'tap another emoji to change it': 'klepni na jiný smajlík a změň ji', 'Tap an emoji, then Save': 'Klepni na smajlík a pak Uložit',
   'Add food': 'Přidat jídlo', 'Nothing logged yet': 'Zatím nic zapsáno', 'Auto (by time)': 'Automaticky (podle času)',
   "Tap to add food. It's sorted into breakfast, lunch, dinner or snacks by the time you ate.": 'Klepni a přidej jídlo. Podle času se zařadí do snídaně, oběda, večeře nebo svačin.',
   'My foods': 'Moje potraviny', 'Manual': 'Ručně', 'Photo (AI)': 'Fotka (AI)', 'Photo AI': 'Foto AI', 'Describe (AI)': 'Popsat (AI)', 'Filter my foods…': 'Hledat v mých potravinách…',
