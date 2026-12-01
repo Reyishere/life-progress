@@ -803,3 +803,7 @@ dialog::backdrop { background: rgba(3, 4, 8, .6); backdrop-filter: blur(4px); -w
 .scanned-code { margin-top: 4px; }
 @keyframes torch-pulse { 50% { box-shadow: 0 0 0 6px rgba(163, 255, 94, .25); } }
 #fa-torch.pulse { animation: torch-pulse 1.2s ease-in-out 3; }
+
+/* Day changer label: day name + date */
+.nav-day { display: inline-flex; flex-direction: column; align-items: center; min-width: 92px; line-height: 1.15; text-align: center; }
+.nav-day small { font-size: .72rem; }

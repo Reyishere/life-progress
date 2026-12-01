@@ -156,7 +156,7 @@ views.activity = () => {
     <div><h1>Sleep & activity</h1><p>Sleep, steps and cardio, and how they affect the rest of your life.</p></div>
     <div class="row">
       <button class="icon-btn" data-action="act-day" data-date="${dkey(addDays(parseKey(k), -1))}" aria-label="Previous day">${icon('left')}</button>
-      <b style="min-width:90px;text-align:center">${k === today ? 'Today' : fmtDate(k, { weekday: 'short', day: 'numeric', month: 'short' })}</b>
+      ${dayNavLabel(k)}
       <button class="icon-btn" data-action="act-day" data-date="${dkey(addDays(parseKey(k), 1))}" ${k >= today ? 'disabled' : ''} aria-label="Next day">${icon('right')}</button>
     </div>
   </div>

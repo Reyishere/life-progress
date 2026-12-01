@@ -8,6 +8,15 @@ const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 const pad = n => String(n).padStart(2, '0');
 const dkey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const parseKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+// "Sunday 3.6." (or short: "Sun 3.6."), weekday in the app's language.
+function dayLabel(k, short = false) {
+  const d = parseKey(k), w = d.toLocaleDateString(undefined, { weekday: short ? 'short' : 'long' });
+  return `${w.charAt(0).toUpperCase()}${w.slice(1)} ${d.getDate()}.${d.getMonth() + 1}.`;
+}
+// Day-changer label: "Today" with the date under it, or the weekday + date for other days.
+const dayNavLabel = (k, short = true) => k === dkey()
+  ? `<span class="nav-day"><b>Today</b><small class="muted no-tr">${dayLabel(k, short)}</small></span>`
+  : `<span class="nav-day"><b class="no-tr">${dayLabel(k, short)}</b><small class="muted">${k === dkey(addDays(new Date(), -1)) ? 'Yesterday' : '&nbsp;'}</small></span>`;
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const daysBetween = (a, b) => Math.round((parseKey(b) - parseKey(a)) / 86400000);
 const fmtDate = (k, opts = { month: 'short', day: 'numeric' }) => parseKey(k).toLocaleDateString(undefined, opts);
@@ -437,7 +446,7 @@ views.journal = () => {
   <div class="grid cols-2" style="align-items:start">
     <form class="card stack" id="journal-form">
       <div class="row">
-        <h2>${journalDate === dkey() ? 'Today' : fmtDate(journalDate, { weekday: 'long', month: 'long', day: 'numeric' })}</h2><span class="spacer"></span>
+        <h2>${journalDate === dkey() ? `Today <span class="muted no-tr" style="font-weight:500">· ${dayLabel(journalDate)}</span>` : `<span class="no-tr">${dayLabel(journalDate)}</span>`}</h2><span class="spacer"></span>
         <span style="width:170px">${dateInputHtml({ id: 'j-date', value: journalDate, max: dkey() })}</span>
       </div>
       <div class="moods">${MOODS.map(m => `<label><input type="radio" name="mood" value="${m.v}" ${e.mood === m.v ? 'checked' : ''}><span class="mood ${e.mood === m.v ? 'on' : ''}" title="${m.l}" style="display:grid;place-items:center">${m.e}</span></label>`).join('')}</div>

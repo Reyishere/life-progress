@@ -975,9 +975,9 @@ views.food = () => {
     <div><h1>Food</h1><p>Track calories and macros, and see how food connects to the rest of your life.</p></div>
     <div class="row">
       <button class="btn sm" data-action="food-day" data-date="${yest}">‹</button>
-      <b style="min-width:150px;text-align:center">${k === today ? 'Today' : fmtDate(k, { weekday: 'short', month: 'short', day: 'numeric' })}</b>
+      ${dayNavLabel(k)}
       <button class="btn sm" data-action="food-day" data-date="${dkey(addDays(parseKey(k), 1))}" ${k >= today ? 'disabled' : ''}>›</button>
-      ${k !== today ? `<button class="btn sm ghost" data-action="food-day" data-date="${today}">Today</button>` : ''}
+      ${k !== today ? `<button class="btn sm primary" data-action="food-day" data-date="${today}">Back to today</button>` : ''}
     </div>
   </div>
   <div class="capture-row">

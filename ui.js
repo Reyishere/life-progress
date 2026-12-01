@@ -65,7 +65,7 @@ let todayDate = dkey();
 views.today = () => {
   const k = todayDate, today = dkey(), isToday = k === today;
   const hour = new Date().getHours();
-  const greet = isToday ? (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') : fmtDate(k, { weekday: 'long' });
+  const greet = isToday ? (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') : `<span class="no-tr">${dayLabel(k)}</span>`;
   const n = nut(), t = n.targets, kcal = dayTotals(k).kcal, water = waterTotal(k), wGoal = waterGoal();
   // Habits shown today: scheduled ones, plus weekly ones (they can be done any day)
   const habits = state.habits.filter(h => hDue(h, k));
@@ -101,12 +101,11 @@ views.today = () => {
 
   return `
   <div class="today-head">
-    <div><div class="small muted">${isToday ? new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) : 'Looking back'}</div>
+    <div><div class="small muted">${isToday ? `Today · <span class="no-tr">${dayLabel(k)}</span>` : `${k === dkey(addDays(new Date(), -1)) ? 'Yesterday' : 'Looking back'} · <button class="linkbtn" data-action="today-day" data-date="${today}">Back to today</button>`}</div>
       <h1>${greet}</h1></div>
     <div class="day-nav">
       ${langSwitch()}
       <button class="icon-btn" data-action="today-day" data-date="${prev}" aria-label="Previous day">${icon('left')}</button>
-      ${isToday ? '' : `<button class="btn sm" data-action="today-day" data-date="${today}">Today</button>`}
       <button class="icon-btn" data-action="today-day" data-date="${next}" aria-label="Next day" ${isToday ? 'disabled' : ''}>${icon('right')}</button>
     </div>
   </div>
