@@ -87,7 +87,14 @@ function dayTotals(k) {
   return dayEntries(k).reduce((t, e) => ({ kcal: t.kcal + e.kcal, protein: t.protein + e.protein, carbs: t.carbs + e.carbs, fat: t.fat + e.fat }), { kcal: 0, protein: 0, carbs: 0, fat: 0 });
 }
 const mealName = id => MEALS.find(m => m[0] === id)?.[1] || 'Snacks';
-function defaultMeal() { const h = new Date().getHours(); return h < 10 ? 'breakfast' : h < 15 ? 'lunch' : h < 21 ? 'dinner' : 'snack'; }
+const nowTime = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+// Which meal a time belongs to: 05–10:59 breakfast · 11–14:59 lunch · 15–16:59 snacks · 17–21:29 dinner · otherwise snacks.
+function mealForTime(t) {
+  const m = /^\d\d:\d\d$/.test(t || '') ? +t.slice(0, 2) * 60 + +t.slice(3) : null;
+  if (m == null) return 'snack';
+  return m >= 300 && m < 660 ? 'breakfast' : m >= 660 && m < 900 ? 'lunch' : m >= 1020 && m < 1290 ? 'dinner' : 'snack';
+}
+function defaultMeal() { return mealForTime(nowTime()); }
 const latestWeight = () => { const w = nut().weight, ks = Object.keys(w).sort(); return ks.length ? w[ks.at(-1)] : null; };
 
 /* ---------- Water & drinks ---------- */
@@ -104,7 +111,7 @@ function addDrink(kindId, ml, date) {
   const now = new Date();
   const we = { id: uid(), kind: d.id, ml, t: date === dkey() ? `${pad(now.getHours())}:${pad(now.getMinutes())}` : '', hydrates: d.hydrates };
   if (d.per.kcal > 0) { // drinks with calories also go into the food diary
-    const fe = { id: uid(), meal: 'drinks', name: `${tr(d.name)} ${ml} ml`, grams: ml, ...macrosFor(d.per, ml), waterId: we.id };
+    const fe = { id: uid(), meal: 'drinks', t: we.t, name: `${tr(d.name)} ${ml} ml`, grams: ml, ...macrosFor(d.per, ml), waterId: we.id };
     (n.log[date] ||= []).push(fe);
     we.foodId = fe.id;
   }
@@ -354,12 +361,12 @@ function upsertFood(food) {
   f.uses = (f.uses || 0) + 1; f.lastUsed = dkey();
   return f;
 }
-function logFood(food, grams, meal, date) {
+function logFood(food, grams, meal, date, t = nowTime()) {
   const f = upsertFood(food);
-  (nut().log[date] ||= []).push({ id: uid(), meal, name: f.brand ? `${f.name} · ${f.brand}` : f.name, grams, foodId: f.id, ...macrosFor(f.per, grams) });
+  (nut().log[date] ||= []).push({ id: uid(), meal, t, name: f.brand ? `${f.name} · ${f.brand}` : f.name, grams, foodId: f.id, ...macrosFor(f.per, grams) });
 }
-function logRaw(item, meal, date) {
-  (nut().log[date] ||= []).push({ id: uid(), meal, name: item.name, grams: item.grams, kcal: item.kcal, protein: item.protein, carbs: item.carbs, fat: item.fat });
+function logRaw(item, meal, date, t = nowTime()) {
+  (nut().log[date] ||= []).push({ id: uid(), meal, t, name: item.name, grams: item.grams, kcal: item.kcal, protein: item.protein, carbs: item.carbs, fat: item.fat });
 }
 
 /* ---------- Barcode scanning (camera) ---------- */
@@ -445,13 +452,25 @@ async function toggleTorch() {
 let addCtx = null;
 // One tap from Today/Food: open the dialog on the Photo (AI) tab and go straight to camera/gallery.
 function startPhotoAdd(date) {
-  openAddFood(date, date === dkey() ? defaultMeal() : 'snack');
+  openAddFood(date);
   addCtx.tab = 'photo'; addCtx.photoMode = 'meal';
   renderAdd();
   if (getKey()) $('#fa-photo')?.click(); // still inside the tap, so Android allows opening the picker
 }
-function openAddFood(date, meal) {
-  addCtx = { date, meal, tab: 'mine', q: '', sq: '', results: null, status: '', busy: false, sel: null, aiText: '', ai: null, aiErr: '', scan: false, stream: null, manualBarcode: '', manualNote: '', photoMode: 'meal', photoBlob: null, photoUrl: '', pnote: '' };
+// The meal is picked from the time you ate ("auto"), unless you choose one yourself.
+const ctxMeal = c => (c.mealMode && c.mealMode !== 'auto' ? c.mealMode : mealForTime(c.time));
+function whenRowHtml() {
+  const c = addCtx;
+  return `<div class="when-row">
+    <span class="when-ic">${icon('clock')}</span>${timeInputHtml({ id: 'fa-time', name: 'fa-time', value: c.time })}
+    <select id="fa-mealsel" aria-label="Meal">
+      <option value="auto" ${c.mealMode === 'auto' ? 'selected' : ''}>Auto (${mealName(mealForTime(c.time))})</option>
+      ${MEALS.filter(([id]) => id !== 'drinks').map(([id, l]) => `<option value="${id}" ${c.mealMode === id ? 'selected' : ''}>${l}</option>`).join('')}
+    </select>
+  </div>`;
+}
+function openAddFood(date, mealMode = 'auto') {
+  addCtx = { date, time: nowTime(), mealMode, tab: 'mine', q: '', sq: '', results: null, status: '', busy: false, sel: null, aiText: '', ai: null, aiErr: '', scan: false, stream: null, manualBarcode: '', manualNote: '', photoMode: 'meal', photoBlob: null, photoUrl: '', pnote: '' };
   renderAdd();
   const d = $('#modal');
   if (!d.open) d.showModal();
@@ -536,10 +555,7 @@ function amountStep() {
       ${sv ? `<div class="row" style="align-self:flex-end">${[0.5, 1, 2].map(x => `<button type="button" class="btn sm" data-fa="srv" data-x="${x}">${x === 0.5 ? '½' : x}× ${esc(sv.label)}</button>`).join('')}</div>` : ''}
     </div>
     <div class="calc" id="fa-calc">${calcHtml(m)}</div>
-    <div class="row">
-      <select id="fa-meal" style="width:auto">${MEALS.map(([id, l]) => `<option value="${id}" ${id === addCtx.meal ? 'selected' : ''}>${l}</option>`).join('')}</select>
-      <button type="button" class="btn primary" data-fa="add">Add to diary</button>
-    </div>`;
+    <div class="row"><button type="button" class="btn primary" data-fa="add">Add to diary</button></div>`;
 }
 const scannerHtml = () => `<div class="scanner"><video id="fa-video" playsinline muted autoplay></video><div class="scan-frame"></div></div>
   <p class="small muted" style="margin:0;text-align:center">Point the camera at the barcode. It scans automatically.</p>
@@ -553,8 +569,9 @@ function renderAdd() {
   const c = addCtx;
   const tabs = [['photo', `${icon('camera')} Photo (AI)`], ['mine', 'My foods'], ['search', 'Search'], ['ai', '✦ Describe (AI)'], ['manual', 'Manual']];
   $('#modal').innerHTML = `<div class="form food-dialog">
-    <div class="row" style="flex-wrap:nowrap"><h2>Add to ${esc(mealName(c.meal))}</h2><span class="muted small">${c.date === dkey() ? 'today' : fmtDate(c.date)}</span><span class="spacer"></span>
+    <div class="row" style="flex-wrap:nowrap"><h2>Add food</h2><span class="muted small">${c.date === dkey() ? 'today' : fmtDate(c.date)}</span><span class="spacer"></span>
       <button type="button" class="icon-btn" data-fa="close" aria-label="Close">✕</button></div>
+    ${c.scan ? '' : whenRowHtml()}
     ${c.scan ? scannerHtml() : c.sel ? amountStep() : `<div class="tabs" style="margin:0">${canScan() ? `<button type="button" class="tab scan-tab" data-fa="scan">${icon('scan')} Scan</button>` : ''}${tabs.map(([id, l]) => `<button type="button" class="tab ${c.tab === id ? 'active' : ''}" data-fa="tab" data-id="${id}">${l}</button>`).join('')}</div>${tabBody()}`}
   </div>`;
   if ((c.tab === 'ai' || c.tab === 'photo') && c.ai && c.aiSource === c.tab) updateAiTotal();
@@ -593,14 +610,14 @@ async function addDialogClick(e) {
   if (a === 'add') {
     const g = num($('#fa-grams').value);
     if (!g || g <= 0) { toast('Enter an amount in grams'); return; }
-    const meal = $('#fa-meal').value;
-    logFood(c.sel.food, g, meal, c.date);
+    const meal = ctxMeal(c);
+    logFood(c.sel.food, g, meal, c.date, c.time);
     afterAdd(`Added to ${mealName(meal).toLowerCase()} ✓`);
     return;
   }
   if (a === 'meal') {
     const m = n.meals.find(x => x.id === el.dataset.id);
-    m.items.forEach(it => logRaw(it, c.meal, c.date));
+    m.items.forEach(it => logRaw(it, ctxMeal(c), c.date, c.time));
     afterAdd(`Added “${m.name}” ✓`);
     return;
   }
@@ -614,7 +631,7 @@ async function addDialogClick(e) {
   if (a === 'ai-add') {
     const items = c.ai.items.filter(i => i.on);
     if (!items.length) { toast('Select at least one item'); return; }
-    items.forEach(it => logRaw(it, c.meal, c.date));
+    items.forEach(it => logRaw(it, ctxMeal(c), c.date, c.time));
     afterAdd(`Added ${items.length} item${items.length > 1 ? 's' : ''} ✓`);
   }
 }
@@ -692,6 +709,12 @@ function addDialogInput(e) {
     return;
   }
   if (t.id === 'fa-pnote') { c.pnote = t.value; return; }
+  if (t.id === 'fa-time') { // changing the time re-picks the meal (when it's on Auto)
+    const n = t.value.length === 5 ? normTime(t.value) : null;
+    if (n) { c.time = n; const o = $('#fa-mealsel option[value=auto]'); if (o) o.textContent = tr(`Auto (${mealName(mealForTime(n))})`); }
+    return;
+  }
+  if (t.id === 'fa-mealsel') { c.mealMode = t.value; return; }
   if (t.id === 'fa-q') { c.q = t.value; $('#fa-list').innerHTML = mineListHtml(); }
   else if (t.id === 'fa-sq') c.sq = t.value;
   else if (t.id === 'fa-ai') c.aiText = t.value;
@@ -729,8 +752,8 @@ function addDialogSubmit(e) {
   const item = { name: v.name, grams, kcal: Math.round(kcal), protein: r1(num(v.protein) ?? 0), carbs: r1(num(v.carbs) ?? 0), fat: r1(num(v.fat) ?? 0) };
   if (v.save) {
     const k = 100 / grams;
-    logFood({ name: v.name, brand: '', per: { kcal: r1(item.kcal * k), protein: r1(item.protein * k), carbs: r1(item.carbs * k), fat: r1(item.fat * k) }, serving: { label: `${grams} g`, grams }, source: 'manual', barcode: v.barcode || '' }, grams, addCtx.meal, addCtx.date);
-  } else logRaw(item, addCtx.meal, addCtx.date);
+    logFood({ name: v.name, brand: '', per: { kcal: r1(item.kcal * k), protein: r1(item.protein * k), carbs: r1(item.carbs * k), fat: r1(item.fat * k) }, serving: { label: `${grams} g`, grams }, source: 'manual', barcode: v.barcode || '' }, grams, ctxMeal(addCtx), addCtx.date, addCtx.time);
+  } else logRaw(item, ctxMeal(addCtx), addCtx.date, addCtx.time);
   afterAdd('Added ✓');
 }
 (() => {
@@ -778,6 +801,7 @@ views.food = () => {
     </div>
   </div>
   <div class="capture-row">
+    <button class="btn primary add-food-btn" data-action="food-add">${icon('plus')} Add food</button>
     ${canScan() ? `<button class="btn primary" data-action="food-scan">${icon('scan')} Scan</button>` : ''}
     <button class="btn primary" data-action="food-photo">${icon('camera')} Photo AI</button>
   </div>
@@ -802,19 +826,21 @@ views.food = () => {
 
   <div class="grid cols-2" style="margin-top:16px;align-items:start">
     <div class="stack">
-      ${MEALS.map(([id, label, icon]) => {
-        const es = entries.filter(e => e.meal === id);
-        if (id === 'drinks' && !es.length) return '';
+      ${!entries.length ? `<button class="card empty-day" data-action="food-add">${icon('plus')}<b>Nothing logged yet</b><span class="small muted">Tap to add food. It's sorted into breakfast, lunch, dinner or snacks by the time you ate.</span></button>` : ''}
+      ${MEALS.map(([id, label, icn]) => {
+        // entries in time order; older entries without a time go first
+        const es = entries.filter(e => e.meal === id).sort((a, b) => (a.t || '').localeCompare(b.t || ''));
+        if (!es.length) return '';
         const mt = es.reduce((s, e) => s + e.kcal, 0);
         return `<div class="card">
-          <div class="card-head"><h2>${icon} ${label}</h2>
-            <div class="row"><span class="small muted num">${es.length ? fmtKcal(mt) + ' kcal' : ''}</span>
-              ${es.length ? `<button class="icon-btn" title="Save as a meal for quick re-use" data-action="food-save-meal" data-id="${id}">☆</button>` : ''}
-              <button class="btn sm" data-action="food-add" data-id="${id}">+ Add</button></div></div>
-          ${es.length ? es.map(e => `<button class="entry-row" data-action="food-edit" data-id="${e.id}" title="Tap to change or remove">
+          <div class="card-head"><h2>${icn} ${label}</h2>
+            <div class="row"><span class="small muted num">${fmtKcal(mt)} kcal</span>
+              <button class="icon-btn" title="Save as a meal for quick re-use" data-action="food-save-meal" data-id="${id}">☆</button></div></div>
+          ${es.map(e => `<button class="entry-row" data-action="food-edit" data-id="${e.id}" title="Tap to change or remove">
+              ${e.t ? `<span class="er-time num">${esc(e.t)}</span>` : ''}
               <span class="er-main"><span>${esc(e.name)}</span><span class="small muted num">${r1(e.grams)} ${e.waterId ? 'ml' : 'g'} · P ${r1(e.protein)} · C ${r1(e.carbs)} · F ${r1(e.fat)}</span></span>
               <span class="num er-kcal">${fmtKcal(e.kcal)}</span>
-            </button>`).join('') : '<p class="muted small" style="margin:0">Nothing logged.</p>'}
+            </button>`).join('')}
         </div>`;
       }).join('')}
       ${!entries.length && dayEntries(yest).length ? `<button class="btn" data-action="food-copy" data-date="${yest}">⧉ Copy everything from ${fmtDate(yest, { weekday: 'long' })}</button>` : ''}
@@ -861,8 +887,8 @@ views.food.after = () => {
 
 Object.assign(actions, {
   'food-day': d => { foodDate = d.date > dkey() ? dkey() : d.date; render(); },
-  'food-add': d => openAddFood(foodDate, d.id),
-  'food-scan': () => { openAddFood(foodDate, foodDate === dkey() ? defaultMeal() : 'snack'); startScan(); },
+  'food-add': () => openAddFood(foodDate),
+  'food-scan': () => { openAddFood(foodDate); startScan(); },
   'food-photo': () => startPhotoAdd(foodDate),
   'food-targets': (d, el, e) => { e.preventDefault(); targetsForm(); },
   'food-targets-manual': () => targetsManual(),
@@ -912,12 +938,22 @@ Object.assign(actions, {
       onDelete: () => { actions['food-del']({ id: e.id }); toast('Removed'); },
       deleteLabel: 'Remove',
       fields: [{ name: 'grams', label: `Amount (${e.waterId ? 'ml' : 'g'}) · ${fmtKcal(e.kcal)} kcal now`, type: 'number', value: e.grams },
-        { name: 'meal', label: 'Meal', type: 'select', options: MEALS.map(([id, l]) => ({ value: id, label: l, selected: id === e.meal })) }],
+        ...(e.waterId ? [{ name: 'time', label: 'Time', type: 'time', value: e.t || '' }] : [[
+          { name: 'time', label: 'Time', type: 'time', value: e.t || '' },
+          { name: 'meal', label: 'Meal', type: 'select', options: [
+            { value: 'auto', label: 'Auto (by time)', selected: !e.t || e.meal === mealForTime(e.t) },
+            ...MEALS.filter(([id]) => id !== 'drinks').map(([id, l]) => ({ value: id, label: l, selected: e.t && id === e.meal && id !== mealForTime(e.t) })),
+          ] },
+        ]])],
       onSubmit: v => {
         const g = num(v.grams);
         if (!g || g <= 0) return 'Enter an amount';
+        const t = v.time ? normTime(v.time) : '';
+        if (t === null) return 'Enter the time as HH:MM (24-hour), e.g. 20:00';
+        const meal = e.waterId ? e.meal : v.meal === 'auto' ? (t ? mealForTime(t) : e.meal) : v.meal;
+        if (e.waterId && t) { const we = waterEntries(foodDate).find(w => w.id === e.waterId); if (we) we.t = t; }
         const k = g / e.grams;
-        Object.assign(e, { grams: g, meal: v.meal, kcal: Math.round(e.kcal * k), protein: r1(e.protein * k), carbs: r1(e.carbs * k), fat: r1(e.fat * k) });
+        Object.assign(e, { grams: g, meal, t: t || e.t, kcal: Math.round(e.kcal * k), protein: r1(e.protein * k), carbs: r1(e.carbs * k), fat: r1(e.fat * k) });
         if (e.waterId) {
           const we = waterEntries(foodDate).find(w => w.id === e.waterId);
           if (we) { we.ml = Math.round(g); e.name = e.name.replace(/\d+ ml$/, `${Math.round(g)} ml`); }
@@ -1018,7 +1054,7 @@ function nutritionSnapshot() {
   if (days.length) {
     L.push('Logged days (date: kcal / protein / carbs / fat g): ' + days.map(d => { const x = dayTotals(d); return `${d.slice(5)}: ${Math.round(x.kcal)}/${Math.round(x.protein)}/${Math.round(x.carbs)}/${Math.round(x.fat)}`; }).join('; '));
     const last = days.at(-1);
-    L.push(`Foods on ${last}: ` + dayEntries(last).map(e => `${e.name} ${Math.round(e.grams)} g`).join(', '));
+    L.push(`Foods on ${last}: ` + [...dayEntries(last)].sort((a, b) => (a.t || '').localeCompare(b.t || '')).map(e => `${e.t ? e.t + ' ' : ''}${e.name} ${Math.round(e.grams)} g`).join(', '));
   } else L.push('No food logged in the last 14 days.');
   const ws = Object.keys(n.weight).sort().slice(-10);
   if (ws.length) L.push('Weight (kg): ' + ws.map(d => `${d}: ${n.weight[d]}`).join('; '));

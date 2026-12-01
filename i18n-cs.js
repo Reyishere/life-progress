@@ -60,6 +60,8 @@ registerCs({
   'Keep my weight': 'Udržet váhu', 'Gain weight / build muscle (slowly)': 'Přibrat / nabrat svaly (pomalu)',
   'Edit daily targets': 'Upravit denní cíle', 'Calories (kcal)': 'Kalorie (kcal)', 'Protein (g)': 'Bílkoviny (g)', 'Carbs (g)': 'Sacharidy (g)', 'Fat (g)': 'Tuky (g)',
   'Meal': 'Jídlo', 'Save as a meal': 'Uložit jako jídlo', 'e.g. My usual breakfast': 'např. Moje obvyklá snídaně',
+  'Add food': 'Přidat jídlo', 'Nothing logged yet': 'Zatím nic zapsáno', 'Auto (by time)': 'Automaticky (podle času)',
+  "Tap to add food. It's sorted into breakfast, lunch, dinner or snacks by the time you ate.": 'Klepni a přidej jídlo. Podle času se zařadí do snídaně, oběda, večeře nebo svačin.',
   'My foods': 'Moje potraviny', 'Manual': 'Ručně', 'Photo (AI)': 'Fotka (AI)', 'Photo AI': 'Foto AI', 'Describe (AI)': 'Popsat (AI)', 'Filter my foods…': 'Hledat v mých potravinách…',
   'Saved meals': 'Uložená jídla', 'Basic foods': 'Základní potraviny', 'basic': 'základní', 'Delete saved meal': 'Smazat uložené jídlo', 'Remove from My foods': 'Odebrat z Mých potravin',
   'Product name or barcode number…': 'Název produktu nebo číslo čárového kódu…', 'Searching Open Food Facts…': 'Hledám v Open Food Facts…', 'Data from': 'Data z',
@@ -250,6 +252,7 @@ registerCs({
   'Not a Life Progress backup': 'Toto není záloha Life Progress', 'Not a Life Progress photo backup': 'Toto není záloha fotek Life Progress', 'Photo backup': 'Záloha fotek',
 }, [
   // ---------- Patterns for texts with numbers ----------
+  [/^Auto \((.+)\)$/, (_, m) => `Automaticky (${T(m)})`],
   [/^(\d+) (?:days?) left$/, (_, n) => `zbývá ${n} ${dni(n)}`],
   [/^(\d+)d left$/, (_, n) => `zbývá ${n} d`], [/^(\d+)d overdue$/, (_, n) => `${n} d po termínu`], [/^due today$/, () => 'termín dnes'], [/^due (.+)$/, (_, d) => `termín ${d}`],
   [/^(\d+) days?$/, (_, n) => `${n} ${dni(n)}`], [/^(\d+) day streak$/, (_, n) => `série ${n} ${dni(n)}`], [/^(\d+) days rated$/, (_, n) => `${n} ${dni(n)} hodnoceno`],

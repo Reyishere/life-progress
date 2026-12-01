@@ -779,3 +779,14 @@ dialog::backdrop { background: rgba(3, 4, 8, .6); backdrop-filter: blur(4px); -w
 .dt-field .dt-native { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
 .tm-text { font-variant-numeric: tabular-nums; letter-spacing: .04em; }
 .dt-text.bad, .tm-text.bad { outline: 2px solid var(--bad); outline-offset: 1px; }
+
+/* Unified add-food: time + meal row, time-stamped entries */
+.when-row { display: flex; align-items: center; gap: 8px; }
+.when-row .when-ic { color: var(--accent); display: inline-flex; }
+.when-row .tm-text { width: 84px; flex-shrink: 0; text-align: center; }
+.when-row select { flex: 1; min-width: 0; }
+.er-time { flex-shrink: 0; min-width: 44px; font-size: .8rem; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 8px; padding: 2px 6px; text-align: center; margin-right: 4px; }
+.empty-day { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; padding: 26px 16px; text-align: center; color: var(--text); font: inherit; cursor: pointer; border-style: dashed; }
+.empty-day .i { color: var(--accent); width: 28px; height: 28px; }
+.capture-row [data-action=food-scan] { background: var(--panel-2); color: var(--accent); border-color: rgba(163, 255, 94, .35); }
+@media (max-width: 760px) { .capture-row { gap: 8px; } .capture-row .btn { font-size: .9rem; padding: 8px 6px; } }
