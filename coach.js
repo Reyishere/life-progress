@@ -286,7 +286,7 @@ async function sendToCoach(text) {
         if (!raf) raf = setTimeout(() => {
           raf = 0;
           const el = $('#coach-pending');
-          if (el && coachPending) { el.innerHTML = renderMd(coachPending.text) || skeletonBlock(3); scrollChat(); }
+          if (el && coachPending) { el.innerHTML = renderMd(coachPending.text) || '<span class="typing-dots"><i></i><i></i><i></i></span>'; scrollChat(); }
         }, 50);
       },
     });
@@ -308,7 +308,7 @@ async function sendToCoach(text) {
   commit();
   scrollChat();
 }
-function scrollChat() { const el = $('#chat'); if (el) el.scrollTop = el.scrollHeight; }
+function scrollChat() { if ($('#chat')) window.scrollTo(0, document.documentElement.scrollHeight); }
 
 function coachSettings() {
   const cfg = aiCfg(), sp = spendThisMonth();
@@ -518,37 +518,39 @@ views.coach = () => {
     <p class="small muted" style="margin:0">Your key is saved only in this browser and is never included in backups. Each time you ask the coach something, a summary of your data is sent to Anthropic to generate the answer. Journal text is only included if you turn it on.</p>
   </div>`;
 
+  const av = '<span class="ai-av" aria-hidden="true">✦</span>';
   const bubbles = c.messages.map(m => m.role === 'user'
-    ? `<div class="msg user">${esc(m.content).replace(/\n/g, '<br>')}</div>`
-    : `<div class="msg assistant md">${renderMd(textOf(m.content))}</div>`).join('');
-  const pending = coachPending ? `<div class="msg assistant md" id="coach-pending">${renderMd(coachPending.text) || skeletonBlock(3)}</div>` : '';
-  const empty = !c.messages.length && !coachPending ? `<div class="chat-empty">
-      <div style="font-size:2rem">✦</div>
-      <p><b>Hi! I’m your coach.</b> I can see your goals, habits, moods and reviews. Ask me anything, or pick a starting point:</p>
-      <div class="starters">${STARTERS.map(([i, l], idx) => `<button class="btn" data-action="coach-starter" data-id="${idx}">${i} ${esc(l)}</button>`).join('')}</div>
+    ? `<div class="msg-row me"><div class="msg user">${esc(m.content).replace(/\n/g, '<br>')}</div></div>`
+    : `<div class="msg-row ai">${av}<div class="msg assistant md">${renderMd(textOf(m.content))}</div></div>`).join('');
+  const pending = coachPending ? `<div class="msg-row ai">${av}<div class="msg assistant md" id="coach-pending">${renderMd(coachPending.text) || '<span class="typing-dots"><i></i><i></i><i></i></span>'}</div></div>` : '';
+  const empty = !c.messages.length && !coachPending ? `<div class="chat-hello">
+      <div class="hello-av">✦</div>
+      <h2>Hi! I’m your coach.</h2>
+      <p class="muted">I can see your goals, habits, moods, food and sleep. Ask me anything, or start here:</p>
+      <div class="starter-grid">${STARTERS.map(([i, l], idx) => `<button class="starter" data-action="coach-starter" data-id="${idx}"><span class="st-e">${i}</span><span>${esc(l)}</span></button>`).join('')}</div>
     </div>` : '';
 
   return head + `
-  <div class="card chat-card">
-    <div class="chat" id="chat">${empty}${bubbles}${pending}
-      ${coachError ? `<div class="msg error">⚠ ${esc(coachError)}</div>` : ''}
-    </div>
-    <form id="coach-form" class="chat-input">
-      <textarea id="coach-input" rows="2" placeholder="Ask your coach…  (Enter to send, Shift+Enter for a new line)" ${coachPending ? 'disabled' : ''}>${esc(coachDraft)}</textarea>
-      ${coachPending ? '<button type="button" class="btn" data-action="coach-stop">■ Stop</button>' : '<button type="submit" class="btn primary">Send</button>'}
-    </form>
-    <div class="row small muted" style="margin-top:8px">
-      <span>${esc(model.name)} · ${fmtUsd(sp.usd)} this month</span><span class="spacer"></span>
-      <span>🧠 ${state.coachMemory.length} memories · journal ${cfg.includeJournal ? '<b>shared</b>' : 'not shared'}${c.started ? ` · data as of ${fmtDate(c.started)}` : ''}</span>
-    </div>
-  </div>`;
+  <div class="chat-meta small muted"><span>✦ ${esc(model.name)}</span><span>${fmtUsd(sp.usd)} this month</span><span>🧠 ${state.coachMemory.length} memories</span><span>journal ${cfg.includeJournal ? 'shared' : 'not shared'}</span></div>
+  <div class="chat" id="chat">${empty}${bubbles}${pending}
+    ${coachError ? `<div class="msg error">⚠ ${esc(coachError)}</div>` : ''}
+  </div>
+  <form id="coach-form" class="chat-bar ${coachPending ? 'busy' : ''}">
+    <textarea id="coach-input" rows="1" placeholder="Message your coach…" ${coachPending ? 'disabled' : ''}>${esc(coachDraft)}</textarea>
+    ${coachPending ? `<button type="button" class="send-btn stop" data-action="coach-stop" aria-label="Stop"><i class="stop-sq"></i></button>`
+      : `<button type="submit" class="send-btn" aria-label="Send" ${coachDraft.trim() ? '' : 'disabled'}>${icon('send')}</button>`}
+  </form>`;
 };
 views.coach.after = () => {
   const form = $('#coach-form');
   if (!form) return;
   const input = $('#coach-input');
-  form.addEventListener('submit', e => { e.preventDefault(); const t = input.value; input.value = ''; coachDraft = ''; sendToCoach(t); });
-  input.addEventListener('input', () => { coachDraft = input.value; });
+  const send = form.querySelector('.send-btn:not(.stop)');
+  // The box grows with the text (up to ~6 lines), and Send lights up only when there's something to send.
+  const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 150) + 'px'; if (send) send.disabled = !input.value.trim(); };
+  form.addEventListener('submit', e => { e.preventDefault(); const t = input.value; if (!t.trim()) return; input.value = ''; coachDraft = ''; grow(); sendToCoach(t); });
+  input.addEventListener('input', () => { coachDraft = input.value; grow(); });
+  grow();
   // Enter sends only with a real keyboard; on phones Enter makes a new line and you tap Send.
   // Never send mid-composition (Czech diacritics, Gboard word suggestions).
   const hardKeyboard = matchMedia('(pointer: fine)').matches;

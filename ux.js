@@ -336,3 +336,5 @@ function decoratePage(r, main) {
   if (!b || !h1 || h1.querySelector('.pg-badge')) return;
   h1.insertAdjacentHTML('afterbegin', `<span class="pg-badge" style="--g1:${b[1]};--g2:${b[2]}">${icon(b[0])}</span>`);
 }
+
+ICONS.send = '<path d="M12 19V5M5 12l7-7 7 7"/>';
