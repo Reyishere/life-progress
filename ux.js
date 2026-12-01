@@ -40,7 +40,7 @@ function weekStrip(page) {
     }).join('')}
     <button class="ws-arrow" data-action="ws-go" data-page="${page}" data-date="${nextDay}" ${k >= today ? 'disabled' : ''} aria-label="Next day">${icon('right')}</button>
   </div>
-  ${k !== today ? `<button class="back-today" data-action="ws-go" data-page="${page}" data-date="${today}">${icon('left')} Back to today</button>` : ''}`;
+  ${k !== today ? `<button class="back-today" data-action="ws-go" data-page="${page}" data-date="${today}">Back to today</button>` : ''}`;
 }
 
 // Swipe left/right anywhere on the page (except on things that scroll sideways) to change the day.
