@@ -370,12 +370,14 @@ function logRaw(item, meal, date, t = nowTime()) {
 }
 
 /* ---------- Barcode scanning (camera) ---------- */
-// Scanning works on any phone with a camera: Chrome's built-in barcode reader is used when it
-// really supports food barcodes; otherwise (or if it fails) a backup reader (ZXing) is loaded once.
+// Each camera frame is cut to the area inside the white box (bigger, sharper barcode) and read by
+// Chrome's built-in barcode reader when the phone has one, and by a backup reader (ZXing) as well,
+// so it works even on phones where the built-in reader is missing or silently returns nothing.
+const SCAN_BUILD = 's3';
 const canScan = () => !!navigator.mediaDevices?.getUserMedia;
 const SCAN_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
 let backupDetector = null;
-async function getBackupDetector() {
+function getBackupDetector() {
   if (!backupDetector) {
     backupDetector = import('https://cdn.jsdelivr.net/npm/barcode-detector@3.2.3/ponyfill/+esm')
       .then(m => new m.BarcodeDetector({ formats: SCAN_FORMATS }))
@@ -383,18 +385,32 @@ async function getBackupDetector() {
   }
   return backupDetector;
 }
-async function getDetector() {
+async function getNativeDetector() {
   try {
-    if ('BarcodeDetector' in window) {
-      const supported = [].concat(await BarcodeDetector.getSupportedFormats());
-      const ok = SCAN_FORMATS.filter(f => supported.includes(f));
-      if (ok.includes('ean_13')) return { det: new BarcodeDetector({ formats: ok }), native: true };
-    }
-  } catch { /* fall through to the backup reader */ }
-  return { det: await getBackupDetector(), native: false };
+    if (!('BarcodeDetector' in window)) return null;
+    const supported = [].concat(await BarcodeDetector.getSupportedFormats());
+    const ok = SCAN_FORMATS.filter(f => supported.includes(f));
+    return ok.length ? new BarcodeDetector({ formats: ok }) : null;
+  } catch { return null; }
 }
 function stopCamera(c) {
   if (c?.stream) { c.stream.getTracks().forEach(t => t.stop()); c.stream = null; }
+}
+// Copy the part of the video that is inside the on-screen box (a bit larger for tolerance).
+function grabFrame(v, cv, full) {
+  const vw = v.videoWidth, vh = v.videoHeight;
+  let sx = 0, sy = 0, sw = vw, sh = vh;
+  if (!full) {
+    const W = v.clientWidth || vw, H = v.clientHeight || vh;
+    const sc = Math.max(W / vw, H / vh); // object-fit: cover
+    const visW = W / sc, visH = H / sc, offX = (vw - visW) / 2, offY = (vh - visH) / 2;
+    sx = offX + visW * 0.04; sw = visW * 0.92;
+    sy = offY + visH * 0.25; sh = visH * 0.5;
+  }
+  const scale = Math.min(1, 1280 / sw);
+  cv.width = Math.round(sw * scale); cv.height = Math.round(sh * scale);
+  cv.getContext('2d', { willReadFrequently: true }).drawImage(v, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+  return cv;
 }
 async function startScan() {
   const c = addCtx;
@@ -404,14 +420,22 @@ async function startScan() {
   const live = () => addCtx === c && c.scan && c.scanId === token;
   c.scan = true; c.sel = null; c.torchOn = false;
   renderAdd();
+  const info = { native: null, backup: 'loading', frames: 0, err: '' };
+  const showInfo = () => {
+    const el = $('#fa-scan-dbg');
+    if (el) el.textContent = `${SCAN_BUILD} · built-in: ${info.native ?? '…'} · backup: ${info.backup} · ${info.size || 'no camera yet'} · ${info.frames} frames${info.err ? ' · ' + info.err : ''}`;
+  };
+  showInfo();
+  let backup = null;
+  getBackupDetector().then(d => { backup = d; info.backup = 'ready'; }).catch(e => { info.backup = 'failed (' + (e.message || e.name) + ')'; });
   let stream = null;
   try {
-    const [found, s] = await Promise.all([
-      getDetector(),
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }),
+    const [native, s] = await Promise.all([
+      getNativeDetector(),
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }),
     ]);
     stream = s;
-    let { det, native } = found;
+    info.native = native ? 'yes' : 'no';
     if (!live()) { stream.getTracks().forEach(t => t.stop()); return; }
     c.stream = stream;
     const v = $('#fa-video');
@@ -422,20 +446,24 @@ async function startScan() {
     const caps = track.getCapabilities?.() || {};
     if (caps.torch) $('#fa-torch').hidden = false;
     if (caps.focusMode?.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+    const cv = document.createElement('canvas');
+    const read = async (det, img) => {
+      try { return await det.detect(img); } catch (e) { info.err = (e.message || e.name || 'read error').slice(0, 60); return []; }
+    };
     const started = Date.now();
-    let fails = 0, hinted = false;
+    let hinted = false;
     while (live()) {
-      let codes = [];
+      let hit = null;
       if (v.readyState >= 2 && v.videoWidth) {
-        try { codes = await det.detect(v); fails = 0; }
-        catch (e) {
-          // The phone's built-in reader can fail on some devices: switch to the backup reader.
-          if (native && ++fails >= 3) { det = await getBackupDetector(); native = false; fails = 0; }
-          else if (!native && ++fails >= 10) throw e;
-        }
+        info.size = `${v.videoWidth}×${v.videoHeight}`;
+        const img = grabFrame(v, cv, info.frames % 4 === 3); // every 4th frame: whole picture
+        info.frames++;
+        const ok = codes => codes.find(x => /^\d{8,14}$/.test(x.rawValue));
+        if (native) hit = ok(await read(native, img));
+        if (!hit && backup && live()) hit = ok(await read(backup, img));
       }
-      const hit = codes.find(x => /^\d{8,14}$/.test(x.rawValue));
-      if (hit) {
+      showInfo();
+      if (hit && live()) {
         stopCamera(c);
         navigator.vibrate?.(60);
         await lookupScanned(hit.rawValue);
@@ -446,7 +474,7 @@ async function startScan() {
         const h = $('#fa-scan-hint');
         if (h) h.textContent = 'Not reading? Hold the barcode flat, 10–20 cm away, in good light — or type the number below.';
       }
-      await new Promise(r => setTimeout(r, native ? 150 : 250));
+      await new Promise(r => setTimeout(r, 120));
     }
   } catch (e) {
     if (stream && c.stream !== stream) stream.getTracks().forEach(t => t.stop());
@@ -604,7 +632,8 @@ const scannerHtml = () => `<div class="scanner"><video id="fa-video" playsinline
   <div class="row" style="justify-content:center">
     <button type="button" class="btn" data-fa="scan-stop">Cancel</button>
     <button type="button" class="btn" id="fa-torch" data-fa="torch" hidden>🔦 Light</button>
-  </div>`;
+  </div>
+  <p class="muted no-tr" id="fa-scan-dbg" style="margin:0;text-align:center;opacity:.6;font-size:.7rem"></p>`;
 const calcHtml = m => `<b>${fmtKcal(m.kcal)} kcal</b><span>Protein ${m.protein} g</span><span>Carbs ${m.carbs} g</span><span>Fat ${m.fat} g</span>`;
 
 function renderAdd() {
