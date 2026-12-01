@@ -86,6 +86,7 @@ registerCs({
   'That’s today — the future isn’t written yet 🙂': 'To je dnešek — budoucnost ještě není napsaná 🙂', 'Previous week': 'Předchozí týden', 'Next week': 'Další týden',
   'Change amount': 'Změnit množství', 'Describe (AI)': 'Popsat (AI)',
   'Diet': 'Strava',
+  'Tap to take a photo': 'Klepni a vyfoť', 'Or choose from the gallery': 'Nebo vyber z galerie', 'Use another photo from the gallery': 'Použít jinou fotku z galerie',
   'Add food': 'Přidat jídlo', 'Nothing logged yet': 'Zatím nic zapsáno', 'Auto (by time)': 'Automaticky (podle času)',
   "Tap to add food. It's sorted into breakfast, lunch, dinner or snacks by the time you ate.": 'Klepni a přidej jídlo. Podle času se zařadí do snídaně, oběda, večeře nebo svačin.',
   'My foods': 'Moje potraviny', 'Manual': 'Ručně', 'Photo (AI)': 'Fotka (AI)', 'Photo AI': 'Foto AI', 'Describe (AI)': 'Popsat (AI)', 'Filter my foods…': 'Hledat v mých potravinách…',

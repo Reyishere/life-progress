@@ -689,7 +689,8 @@ function tabBody() {
     return `<div class="tabs" style="margin:0">
         <button type="button" class="tab ${!label ? 'active' : ''}" data-fa="pmode" data-id="meal">🍽 Meal on a plate</button>
         <button type="button" class="tab ${label ? 'active' : ''}" data-fa="pmode" data-id="label">📄 Nutrition label</button></div>
-      <label class="ph-pick">${c.photoUrl ? `<img src="${c.photoUrl}" alt="">` : `<span>${icon('camera')}<br>Tap to take or choose a photo</span>`}<input type="file" accept="image/*" id="fa-photo" hidden></label>
+      <label class="ph-pick">${c.photoUrl ? `<img src="${c.photoUrl}" alt="">` : `<span>${icon('camera')}<br>Tap to take a photo</span>`}<input type="file" accept="image/*" capture="environment" id="fa-photo" hidden></label>
+      <label class="chip-btn ph-gal">🖼 ${c.photoUrl ? 'Use another photo from the gallery' : 'Or choose from the gallery'}<input type="file" accept="image/*" id="fa-photo-gal" hidden></label>
       ${label
         ? `<p class="small muted" style="margin:0">Photograph the nutrition table on the package, ideally the “per 100 g” column. The product is saved to My foods${c.manualBarcode ? ` with barcode ${esc(c.manualBarcode)}, so scanning finds it next time` : ''}.</p>`
         : `<input id="fa-pnote" placeholder="Optional details: “200 g rice”, “fried in butter”, “I ate half”" value="${esc(c.pnote || '')}">`}
@@ -874,7 +875,7 @@ async function runPhoto() {
 function addDialogInput(e) {
   if (!addCtx) return;
   const t = e.target, c = addCtx;
-  if (t.id === 'fa-photo') {
+  if (t.id === 'fa-photo' || t.id === 'fa-photo-gal') { // camera (opens straight away) or gallery
     if (e.type !== 'change' || !t.files[0]) return;
     if (c.photoUrl) URL.revokeObjectURL(c.photoUrl);
     c.photoBlob = t.files[0]; c.photoUrl = URL.createObjectURL(t.files[0]); c.ai = null; c.aiErr = '';

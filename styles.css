@@ -1008,3 +1008,6 @@ a { text-decoration: none; }
 .dt-note.good { background: rgba(163, 255, 94, .06); }
 .dt-note.warn { background: rgba(255, 179, 65, .07); }
 .dt-actions { gap: 8px; }
+
+/* Photo AI: camera first, gallery as a small option */
+.ph-gal { align-self: center; cursor: pointer; font-size: .85rem; }
