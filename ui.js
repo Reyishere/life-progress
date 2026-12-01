@@ -102,38 +102,35 @@ views.today = () => {
   const insight = analyze(90).findings[0];
   const goals = state.goals.filter(g => !g.done).sort((a, b) => (a.deadline || '9999').localeCompare(b.deadline || '9999')).slice(0, 2);
 
+  // "For you": backup, monthly report, weekly review, top insight and goals, swiped through in one card.
+  const fy = [];
+  const bd = isToday ? backupDue() : null;
+  if (bd != null) fy.push(`<div class="fy-card">${icon('database')}<span><b>Time for a backup</b><br><span class="small muted">${state.meta.lastBackup ? `Last one was ${bd} days ago` : 'You haven’t backed up yet'}. Takes 5 seconds.</span></span>
+      <button class="btn sm primary" data-action="${canShareFiles() ? 'export-share' : 'export'}">Back up</button></div>`);
+  const ym = isToday ? reportDue() : null;
+  if (ym) fy.push(`<button class="fy-card" data-action="report-open" data-id="${ym}">${icon('sparkles')}<span><b>Your ${monthLabel(ym).split(' ')[0]} report</b><br><span class="small muted">Let your coach review last month</span></span>${icon('right', 'chev')}</button>`);
+  if (nudgeWk) fy.push(`<button class="fy-card" data-action="review-week" data-date="${nudgeWk}">${icon('calendar')}<span><b>Weekly review</b><br><span class="small muted">Take 10 minutes to look back at ${nudgeWk === thisWk ? 'this' : 'last'} week</span></span>${icon('right', 'chev')}</button>`);
+  if (insight) fy.push(`<a class="fy-card tone-${insight.tone}" href="#insights"><span class="f-icon">${insight.icon}</span><span>${insight.text.replace(/<a [^>]*>|<\/a>/g, '')}</span>${icon('right', 'chev')}</a>`);
+  if (goals.length) fy.push(`<div class="fy-goals"><div class="card-head"><b>Goals in focus</b><a href="#goals" class="small">All goals</a></div><div class="stack">${goals.map(goalMini).join('')}</div></div>`);
+
   return `
   <div class="today-head">
     <div><div class="small muted">${isToday ? `Today · <span class="no-tr">${dayLabel(k)}</span>` : `${k === dkey(addDays(new Date(), -1)) ? 'Yesterday' : 'Looking back'} · <button class="linkbtn" data-action="today-day" data-date="${today}">Back to today</button>`}</div>
       <h1>${greet}</h1></div>
-    <div class="day-nav">
-      ${langSwitch()}
-      <button class="icon-btn" data-action="today-day" data-date="${prev}" aria-label="Previous day">${icon('left')}</button>
-      <button class="icon-btn" data-action="today-day" data-date="${next}" aria-label="Next day" ${isToday ? 'disabled' : ''}>${icon('right')}</button>
-    </div>
+    <div class="day-nav">${langSwitch()}</div>
   </div>
+  ${weekStrip('today')}
 
   <div class="card rings">${rings}</div>
   ${activityStrip(k)}
 
   <div class="quick-row">${quick}</div>
 
-  ${(() => {
-    const bd = isToday ? backupDue() : null;
-    if (bd == null) return '';
-    return `<div class="card nudge backup-nudge">${icon('database')}<span><b>Time for a backup</b><br><span class="small muted">${state.meta.lastBackup ? `Last one was ${bd} days ago` : 'You haven’t backed up yet'}. Takes 5 seconds.</span></span>
-      <button class="btn sm primary" data-action="${canShareFiles() ? 'export-share' : 'export'}">Back up</button></div>`;
-  })()}
-
-  ${(() => { const ym = isToday ? reportDue() : null; return ym ? `<button class="card nudge" data-action="report-open" data-id="${ym}">${icon('sparkles')}<span><b>Your ${monthLabel(ym).split(' ')[0]} report</b><br><span class="small muted">Let your coach review last month</span></span>${icon('right', 'chev')}</button>` : ''; })()}
-
-  ${nudgeWk ? `<button class="card nudge" data-action="review-week" data-date="${nudgeWk}">${icon('calendar')}<span><b>Weekly review</b><br><span class="small muted">Take 10 minutes to look back at ${nudgeWk === thisWk ? 'this' : 'last'} week</span></span>${icon('right', 'chev')}</button>` : ''}
-
   <div class="card">
     <div class="card-head"><h2>Habits</h2><a href="#habits" class="small">Manage</a></div>
     ${habits.length ? `<div class="habit-list">${habits.map(h => habitTodayRow(h, k)).join('')}</div>`
       : state.habits.length ? '<p class="muted small" style="margin:0">No habits scheduled for this day. Enjoy the rest! 🌿</p>'
-      : `<button class="empty-btn" data-action="add-habit">${icon('plus')} Add your first habit</button>`}
+      : emptyState({ emoji: '🌱', title: 'No habits yet', text: 'Small daily wins add up. Start with one.', action: 'add-habit', label: 'Add your first habit' })}
   </div>
 
   <div class="card">
@@ -141,9 +138,7 @@ views.today = () => {
     <div class="moods mood-row">${MOODS.map(m => `<button class="mood ${mood === m.v ? 'on' : ''}${mood === m.v && justMood === m.v ? ' pop' : ''}" title="${m.l}" aria-label="${m.l}" data-action="quick-mood" data-mood="${m.v}" data-date="${k}">${m.e}</button>`).join('')}</div>
   </div>
 
-  ${insight ? `<a class="card insight-card tone-${insight.tone}" href="#insights"><span class="f-icon">${insight.icon}</span><span>${insight.text.replace(/<a [^>]*>|<\/a>/g, '')}</span>${icon('right', 'chev')}</a>` : ''}
-
-  ${goals.length ? `<div class="card"><div class="card-head"><h2>Goals in focus</h2><a href="#goals" class="small">All goals</a></div><div class="stack">${goals.map(goalMini).join('')}</div></div>` : ''}`;
+  ${forYouCard(fy)}`;
 };
 
 /* ---------- Progress hub ---------- */
@@ -314,7 +309,7 @@ Object.assign(actions, {
   'today-foodphoto': () => { foodDate = todayDate; startPhotoAdd(todayDate); },
   'today-label': () => { foodDate = todayDate; startPhotoAdd(todayDate, 'label'); },
   'today-scan': () => { foodDate = todayDate; openAddFood(todayDate); startScan(); },
-  'today-food': () => { foodDate = todayDate; openAddFood(todayDate); },
+  'today-food': () => { foodDate = todayDate; openAddSheet(todayDate); },
   'today-water': () => { navigator.vibrate?.(15); waterWithCelebration('water', 250, todayDate); toast(`💧 +250 ml · ${fmtL(waterTotal(todayDate))}`); },
   'today-weight': () => weightForm(location.hash === '#progress' ? dkey() : todayDate),
   'weight-edit': d => weightForm(d.date),

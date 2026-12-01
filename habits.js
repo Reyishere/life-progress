@@ -153,7 +153,7 @@ views.habits = () => {
         <div class="streak">🔥 <b>${streak(h)}</b> ${hSched(h).type === 'weekly' ? 'wk' : streak(h) === 1 ? 'day' : 'days'}</div>
       </div>`;
     }).join('')}
-  </div>` : `<div class="card empty">No habits yet. Ideas: “Drink water” (8 glasses), “Read 20 pages”, “Gym” (3× per week), “No phone after 22:00”.</div>`}
+  </div>` : `<div class="card">${emptyState({ emoji: '🌱', title: 'No habits yet', text: 'No habits yet. Ideas: “Drink water” (8 glasses), “Read 20 pages”, “Gym” (3× per week), “No phone after 22:00”.', action: 'add-habit', label: 'Add your first habit' })}</div>`}
 
   ${remindersCard()}`;
 };

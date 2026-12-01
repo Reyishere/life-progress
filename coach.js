@@ -286,7 +286,7 @@ async function sendToCoach(text) {
         if (!raf) raf = setTimeout(() => {
           raf = 0;
           const el = $('#coach-pending');
-          if (el && coachPending) { el.innerHTML = renderMd(coachPending.text) || '<span class="typing">Thinking…</span>'; scrollChat(); }
+          if (el && coachPending) { el.innerHTML = renderMd(coachPending.text) || skeletonBlock(3); scrollChat(); }
         }, 50);
       },
     });
@@ -479,7 +479,7 @@ views.report = () => {
     ${tile('Calories', s.kcal ? fmtKcal(s.kcal) : '–')}
   </div>` : ''}
   <div class="card">
-    ${busy ? `<div class="md" id="report-live">${renderMd(reportText) || '<span class="typing">Writing your report…</span>'}</div>`
+    ${busy ? `<div class="md" id="report-live">${renderMd(reportText) || skeletonBlock(4)}</div>`
       : r ? `<div class="md">${renderMd(r.text)}</div>
           <div class="row" style="margin-top:12px"><span class="small muted">Written ${fmtDate(r.date)}</span><span class="spacer"></span><button class="btn sm" data-action="report-gen" data-id="${ym}">↻ Rewrite</button></div>`
       : getKey() ? `<div class="empty">No report for ${monthLabel(ym)} yet.<br><button class="btn primary" data-action="report-gen" data-id="${ym}" style="margin-top:10px">✦ Write my report</button><p class="small muted">Costs about as much as one or two coach messages.</p></div>`
@@ -521,7 +521,7 @@ views.coach = () => {
   const bubbles = c.messages.map(m => m.role === 'user'
     ? `<div class="msg user">${esc(m.content).replace(/\n/g, '<br>')}</div>`
     : `<div class="msg assistant md">${renderMd(textOf(m.content))}</div>`).join('');
-  const pending = coachPending ? `<div class="msg assistant md" id="coach-pending">${renderMd(coachPending.text) || '<span class="typing">Thinking…</span>'}</div>` : '';
+  const pending = coachPending ? `<div class="msg assistant md" id="coach-pending">${renderMd(coachPending.text) || skeletonBlock(3)}</div>` : '';
   const empty = !c.messages.length && !coachPending ? `<div class="chat-empty">
       <div style="font-size:2rem">✦</div>
       <p><b>Hi! I’m your coach.</b> I can see your goals, habits, moods and reviews. Ask me anything, or pick a starting point:</p>

@@ -1,0 +1,315 @@
+'use strict';
+/* Mobile UI layer: week strip + swipe between days, the add-food sheet, macro rings, the
+   "For you" carousel, loading skeletons, empty states, swipe-down to close pop-ups, Settings. */
+
+/* ---------- Days: week strip and swiping ---------- */
+// Pages that show one day, how to read/change their day, and whether a day has anything logged.
+const DAY_PAGES = {
+  today: { get: () => todayDate, set: k => { todayDate = k; },
+    has: k => dayEntries(k).length > 0 || waterTotal(k) > 0 || !!state.journal[k]?.mood || state.habits.some(h => hCount(h, k) > 0) },
+  food: { get: () => foodDate, set: k => { foodDate = k; }, has: k => dayEntries(k).length > 0 },
+  activity: { get: () => activityDate, set: k => { activityDate = k; },
+    has: k => !!act().sleep[k] || stepsOn(k) > 0 || cardioOn(k).length > 0 },
+};
+let dayAnim = ''; // 'next' / 'prev': which way the page slides after a day change
+
+function goDay(page, k, dir) {
+  const P = DAY_PAGES[page], today = dkey();
+  if (!P || k > today || k === P.get()) return;
+  dayAnim = dir || (k > P.get() ? 'next' : 'prev');
+  P.set(k);
+  navigator.vibrate?.(8);
+  render();
+}
+
+// Mon–Sun of the week being viewed; dots mark days with entries. ‹ › move a whole week.
+function weekStrip(page) {
+  const P = DAY_PAGES[page], k = P.get(), today = dkey();
+  const start = parseKey(weekStart(parseKey(k)));
+  const days = Array.from({ length: 7 }, (_, i) => dkey(addDays(start, i)));
+  const prevWk = dkey(addDays(start, -7)), nextWk = dkey(addDays(start, 7));
+  return `<div class="week-strip" data-page="${page}">
+    <button class="ws-arrow" data-action="ws-go" data-page="${page}" data-date="${prevWk}" aria-label="Previous week">${icon('left')}</button>
+    ${days.map(d => {
+      const dt = parseKey(d), future = d > today;
+      return `<button class="ws-day ${d === k ? 'on' : ''} ${d === today ? 'is-today' : ''}" data-action="ws-go" data-page="${page}" data-date="${d}" ${future ? 'disabled' : ''}>
+        <span class="ws-dow">${dt.toLocaleDateString(undefined, { weekday: 'narrow' })}</span>
+        <span class="ws-num num">${dt.getDate()}</span>
+        <span class="ws-dot ${!future && P.has(d) ? 'has' : ''}"></span></button>`;
+    }).join('')}
+    <button class="ws-arrow" data-action="ws-go" data-page="${page}" data-date="${nextWk > today ? today : nextWk}" ${days.at(-1) >= today ? 'disabled' : ''} aria-label="Next week">${icon('right')}</button>
+  </div>`;
+}
+
+// Swipe left/right anywhere on the page (except on things that scroll sideways) to change the day.
+(() => {
+  let sx = 0, sy = 0, st = 0, tracking = false;
+  const scrollsSideways = el => {
+    for (let n = el; n && n !== document.body; n = n.parentElement) {
+      if (n.scrollWidth > n.clientWidth + 4 && /(auto|scroll)/.test(getComputedStyle(n).overflowX)) return true;
+      if (n.matches?.('input, textarea, select, .scanner, .week-strip, [data-noswipe]')) return true;
+    }
+    return false;
+  };
+  document.addEventListener('touchstart', e => {
+    tracking = false;
+    if (e.touches.length !== 1 || $('#modal').open || !DAY_PAGES[route()] || !$('#main').contains(e.target) || scrollsSideways(e.target)) return;
+    const t = e.touches[0];
+    sx = t.clientX; sy = t.clientY; st = Date.now(); tracking = true;
+  }, { passive: true });
+  document.addEventListener('touchend', e => {
+    if (!tracking) return;
+    tracking = false;
+    const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Date.now() - st > 700 || Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+    const page = route(), k = DAY_PAGES[page].get();
+    if (dx < 0) { if (k < dkey()) goDay(page, dkey(addDays(parseKey(k), 1)), 'next'); else toast('That’s today — the future isn’t written yet 🙂'); }
+    else goDay(page, dkey(addDays(parseKey(k), -1)), 'prev');
+  }, { passive: true });
+})();
+
+/* ---------- Pop-ups: swipe down on the top part to close ---------- */
+(() => {
+  const d = $('#modal');
+  let y0 = 0, dy = 0, drag = false;
+  d.addEventListener('touchstart', e => {
+    const r = d.getBoundingClientRect(), t = e.touches[0];
+    drag = e.touches.length === 1 && t.clientY - r.top < 72 && d.scrollTop <= 0 && !e.target.closest('input, textarea, select, video');
+    y0 = t.clientY; dy = 0;
+  }, { passive: true });
+  d.addEventListener('touchmove', e => {
+    if (!drag) return;
+    dy = Math.max(0, e.touches[0].clientY - y0);
+    d.style.transition = 'none';
+    d.style.transform = `translateY(${dy}px)`;
+  }, { passive: true });
+  d.addEventListener('touchend', () => {
+    if (!drag) return;
+    drag = false;
+    d.style.transition = 'transform .2s ease';
+    if (dy > 110) { d.style.transform = 'translateY(100%)'; setTimeout(() => { d.close(); d.style.transform = ''; d.style.transition = ''; }, 180); }
+    else { d.style.transform = ''; setTimeout(() => { d.style.transition = ''; }, 220); }
+  });
+})();
+
+/* ---------- Toast with an Undo button ---------- */
+function toastUndo(msg, onUndo) {
+  const t = $('#toast');
+  t.innerHTML = `<span>${esc(msg)}</span><button type="button" class="toast-btn">Undo</button>`;
+  t.classList.add('show', 'has-act');
+  t.querySelector('.toast-btn').onclick = () => { onUndo(); t.classList.remove('show', 'has-act'); };
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show', 'has-act'), 5000);
+}
+
+/* ---------- Add-food sheet: big tiles + one-tap recent foods ---------- */
+// Recently eaten foods (last 30 days), newest first, one per food, with the amount used last time.
+function recentFoods(limit = 6) {
+  const log = nut().log, seen = new Set(), out = [];
+  const days = Object.keys(log).filter(d => d >= dkey(addDays(new Date(), -30))).sort().reverse();
+  for (const d of days) {
+    const es = [...log[d]].filter(e => !e.waterId).sort((a, b) => (b.t || '').localeCompare(a.t || ''));
+    for (const e of es) {
+      const key = e.foodId || 'raw:' + e.name;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(e);
+      if (out.length >= limit) return out;
+    }
+  }
+  return out;
+}
+let sheetDate = null;
+function openAddSheet(date) {
+  const d = $('#modal');
+  if (d.open) d.close();
+  addCtx = null;
+  sheetDate = date;
+  const recents = recentFoods();
+  const tiles = [
+    ['sheet-search', 'search', 'Search', 'Find any food'],
+    canScan() ? ['sheet-scan', 'scan', 'Scan', 'Barcode'] : null,
+    ['sheet-photo', 'camera', 'Photo', 'AI guesses the meal'],
+    ['sheet-label', 'label', 'Label', 'Read the nutrition table'],
+  ].filter(Boolean);
+  d.innerHTML = `<div class="form add-sheet">
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="row" style="flex-wrap:nowrap"><h2>Add food</h2><span class="muted small no-tr">${dayLabel(date)}</span><span class="spacer"></span>
+      <button type="button" class="icon-btn" data-sheet="close" aria-label="Close">✕</button></div>
+    <div class="sheet-tiles">${tiles.map(([a, ic, l, s]) => `<button type="button" class="sheet-tile" data-sheet="${a}"><span class="st-ic">${icon(ic)}</span><b>${l}</b><span class="small muted">${s}</span></button>`).join('')}</div>
+    <div class="row sheet-more">
+      <button type="button" class="chip-btn" data-sheet="sheet-mine">My foods</button>
+      <button type="button" class="chip-btn" data-sheet="sheet-ai">✦ Describe (AI)</button>
+      <button type="button" class="chip-btn" data-sheet="sheet-manual">Manual</button>
+    </div>
+    ${recents.length ? `<div class="fr-group">Recent · tap to add again</div>
+      <div class="recent-list">${recents.map(e => `<div class="recent-row">
+        <button type="button" class="recent-main" data-sheet="recent-add" data-id="${e.id}">
+          <span class="rr-name">${esc(e.name)}</span>
+          <span class="small muted num">${r1(e.grams)} g · ${fmtKcal(e.kcal)} kcal</span>
+          <span class="rr-plus">${icon('plus')}</span></button>
+        ${e.foodId ? `<button type="button" class="icon-btn" data-sheet="recent-edit" data-id="${e.id}" aria-label="Change amount">${icon('edit')}</button>` : ''}
+      </div>`).join('')}</div>` : `<p class="small muted" style="margin:0">Foods you add show up here, so you can log them again with one tap.</p>`}
+  </div>`;
+  if (!d.open) d.showModal();
+}
+function findLogEntry(id) {
+  for (const es of Object.values(nut().log)) { const e = es.find(x => x.id === id); if (e) return e; }
+  return null;
+}
+$('#modal').addEventListener('click', e => {
+  const el = e.target.closest('[data-sheet]');
+  if (!el || addCtx || sheetDate == null) return;
+  const a = el.dataset.sheet, date = sheetDate;
+  if (a === 'close') { $('#modal').close(); return; }
+  const open = tab => { openAddFood(date); addCtx.tab = tab; renderAdd(); };
+  if (a === 'sheet-search') open('search');
+  else if (a === 'sheet-mine') open('mine');
+  else if (a === 'sheet-ai') open('ai');
+  else if (a === 'sheet-manual') open('manual');
+  else if (a === 'sheet-scan') { openAddFood(date); startScan(); }
+  else if (a === 'sheet-photo') startPhotoAdd(date);
+  else if (a === 'sheet-label') startPhotoAdd(date, 'label');
+  else if (a === 'recent-add' || a === 'recent-edit') {
+    const src = findLogEntry(el.dataset.id);
+    if (!src) return;
+    const food = src.foodId ? nut().foods.find(f => f.id === src.foodId) : null;
+    if (a === 'recent-edit' && food) { openAddFood(date); addCtx.sel = { food, grams: src.grams }; renderAdd(); return; }
+    const t = nowTime(), meal = mealForTime(t);
+    if (food) logFood(food, src.grams, meal, date, t);
+    else logRaw({ name: src.name, grams: src.grams, kcal: src.kcal, protein: src.protein, carbs: src.carbs, fat: src.fat }, meal, date, t);
+    const added = nut().log[date].at(-1);
+    $('#modal').close();
+    commit();
+    navigator.vibrate?.(20);
+    toastUndo(`${src.name} added to ${tr(mealName(meal)).toLowerCase()} ✓`, () => {
+      nut().log[date] = (nut().log[date] || []).filter(x => x.id !== added.id);
+      commit();
+    });
+  }
+});
+$('#modal').addEventListener('close', () => { if (!$('#modal').open) sheetDate = null; }); // (ignore if reopened meanwhile)
+
+/* ---------- Macro rings (Food) ---------- */
+function macroRing({ eaten, target, unit, label, grad, size = 'sm' }) {
+  const big = size === 'lg', r = big ? 52 : 30, sw = big ? 11 : 7, box = (r + sw) * 2;
+  const c = 2 * Math.PI * r, p = target ? Math.min(1, eaten / target) : 0, over = target && eaten > target;
+  const id = 'mr-' + label.toLowerCase().replace(/\W/g, '');
+  const left = target ? Math.round(target - eaten) : null;
+  const main = target == null ? (unit === 'kcal' ? fmtKcal(eaten) : r1(eaten)) : unit === 'kcal' ? fmtKcal(Math.abs(left)) : Math.abs(left);
+  const sub = target == null ? (unit === 'kcal' ? 'kcal eaten' : 'g eaten') : over ? `${unit} over` : `${unit} left`;
+  return `<div class="mring ${big ? 'lg' : ''} ${over ? 'over' : ''}">
+    <div class="mring-svg">
+      <svg viewBox="0 0 ${box} ${box}" aria-hidden="true">
+        <defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${over ? '#ff5c7a' : grad[0]}"/><stop offset="1" stop-color="${over ? '#ff8a3d' : grad[1]}"/></linearGradient></defs>
+        <circle cx="${box / 2}" cy="${box / 2}" r="${r}" class="ring-bg" style="stroke-width:${sw}"/>
+        <circle cx="${box / 2}" cy="${box / 2}" r="${r}" class="ring-fg" stroke="url(#${id})" style="stroke-width:${sw};--c:${c.toFixed(1)}"
+          stroke-dasharray="${c.toFixed(1)} ${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - p)).toFixed(1)}" transform="rotate(-90 ${box / 2} ${box / 2})"/>
+      </svg>
+      <span class="mring-c"><b class="num">${main}</b><small>${sub}</small></span>
+    </div>
+    <span class="mring-l">${label}</span>
+    ${target != null ? `<span class="mring-s small muted num">${unit === 'kcal' ? fmtKcal(eaten) : r1(eaten)} / ${unit === 'kcal' ? fmtKcal(target) : target}</span>` : ''}
+  </div>`;
+}
+const MACRO_GRADS = { protein: ['#a3ff5e', '#5effc4'], carbs: ['#3dd9ff', '#7b61ff'], fat: ['#ffd23d', '#ff9f43'] };
+function macroRingsCard(k) {
+  const t = nut().targets, tot = dayTotals(k);
+  return `<div class="card food-rings">
+    ${macroRing({ eaten: tot.kcal, target: t?.kcal ?? null, unit: 'kcal', label: 'Calories', grad: ['#ff6b3d', '#ffb341'], size: 'lg' })}
+    <div class="mrings-small">${MACROS.map(([id, l]) => macroRing({ eaten: tot[id], target: t?.[id] ?? null, unit: 'g', label: l, grad: MACRO_GRADS[id] })).join('')}</div>
+    <div class="row food-rings-act">
+      ${t ? `<button class="btn sm" data-action="food-targets">🎯 Recalculate</button><button class="btn sm ghost" data-action="food-targets-manual">Edit targets</button>`
+        : `<button class="btn sm primary" data-action="food-targets">🎯 Set your daily targets</button>`}
+    </div>
+  </div>`;
+}
+
+/* ---------- "For you" carousel (Today) ---------- */
+function forYouCard(items) {
+  if (!items.length) return '';
+  return `<div class="card foryou">
+    <div class="card-head"><h2>For you</h2>${items.length > 1 ? `<span class="small muted num fy-count">1 / ${items.length}</span>` : ''}</div>
+    <div class="fy-track" data-noswipe>${items.map(h => `<div class="fy-item">${h}</div>`).join('')}</div>
+    ${items.length > 1 ? `<div class="fy-dots">${items.map((_, i) => `<span class="${i ? '' : 'on'}"></span>`).join('')}</div>` : ''}
+  </div>`;
+}
+document.addEventListener('scroll', e => {
+  const tr0 = e.target;
+  if (!tr0.classList?.contains('fy-track')) return;
+  const i = Math.round(tr0.scrollLeft / Math.max(1, tr0.clientWidth));
+  const card = tr0.closest('.foryou');
+  card.querySelectorAll('.fy-dots span').forEach((s, j) => s.classList.toggle('on', j === i));
+  const c = card.querySelector('.fy-count');
+  if (c) c.textContent = `${i + 1} / ${card.querySelectorAll('.fy-item').length}`;
+}, true);
+
+/* ---------- Loading skeletons & empty states ---------- */
+const skeletonRows = (n = 4) => `<div class="skel-list" aria-label="Loading">${Array.from({ length: n }, () => '<div class="skel-row"><span class="skel skel-a"></span><span class="skel skel-b"></span></div>').join('')}</div>`;
+const skeletonBlock = (lines = 3) => `<div class="skel-block" aria-label="Loading">${Array.from({ length: lines }, (_, i) => `<span class="skel" style="width:${[92, 78, 60, 85][i % 4]}%"></span>`).join('')}</div>`;
+function emptyState({ emoji, title, text = '', action = '', label = '', attrs = '' }) {
+  return `<div class="empty-state">
+    <div class="es-art" aria-hidden="true">${emoji}</div>
+    <b>${title}</b>${text ? `<p class="small muted">${text}</p>` : ''}
+    ${action ? `<button class="btn primary" data-action="${action}" ${attrs}>${icon('plus')} ${label}</button>` : ''}
+  </div>`;
+}
+
+/* ---------- Settings ---------- */
+ICONS.settings = '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>';
+ICONS.search = '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>';
+ICONS.bell = '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>';
+ICONS.globe = '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>';
+ICONS.shield = '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>';
+ICONS.trash = '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>';
+
+const setRow = ({ ic, title, sub = '', action = '', href = '', attrs = '', right = '' }) => {
+  const inner = `<span class="set-ic">${icon(ic)}</span><span class="set-txt"><b>${title}</b>${sub ? `<span class="small muted">${sub}</span>` : ''}</span>${right || icon('right', 'chev')}`;
+  return href ? `<a class="set-row" href="${href}" ${attrs}>${inner}</a>` : `<button type="button" class="set-row" data-action="${action}" ${attrs}>${inner}</button>`;
+};
+const setSection = (title, rows) => `<section class="set-sec"><h3 class="set-h">${title}</h3><div class="card set-card">${rows.join('')}</div></section>`;
+
+const settingsAfter = views.settings.after;
+views.settings = () => {
+  const n = nut(), t = n.targets, ag = act().goals || {};
+  const lb = state.meta?.lastBackup, ago = lb ? daysBetween(lb, dkey()) : null;
+  const count = `${state.goals.length} goals · ${state.habits.length} habits · ${Object.keys(state.journal).length} journal entries`;
+  const remN = state.habits.filter(h => h.reminder).length;
+  return `
+  <div class="page-head"><div><h1>Settings</h1><p>Everything is saved privately on this device.</p></div></div>
+  <div class="set-wrap">
+  ${setSection('Profile & targets', [
+    setRow({ ic: 'target', title: 'Food targets', sub: t ? `${fmtKcal(t.kcal)} kcal · P ${t.protein} · C ${t.carbs} · F ${t.fat} g` : 'Not set yet', action: 'food-targets-manual', attrs: t ? '' : 'data-first="1"' }),
+    setRow({ ic: 'sparkles', title: 'Recalculate from my body', sub: 'Age, height, weight, activity, goal', action: 'food-targets' }),
+    setRow({ ic: 'droplet', title: 'Water goal', sub: fmtL(waterGoal()), action: 'water-goal' }),
+    setRow({ ic: 'moon', title: 'Sleep, steps & cardio goals', sub: `${sleepGoal()} h sleep · ${stepsGoal().toLocaleString()} steps`, action: 'act-goals' }),
+  ])}
+  ${setSection('AI coach', [
+    setRow({ ic: 'sparkles', title: 'Coach settings', sub: getKey() ? 'Connected ✓ · model, key, spending' : 'Not set up — add your key', action: 'coach-settings' }),
+    setRow({ ic: 'calendar', title: 'Monthly report', sub: 'Your month reviewed by the coach', href: '#report' }),
+  ])}
+  ${setSection('Reminders', [
+    setRow({ ic: 'bell', title: 'Habit reminders', sub: remN ? `${remN} habit${remN === 1 ? '' : 's'} with a reminder` : 'Add reminders to Google Calendar', href: '#habits' }),
+  ])}
+  ${setSection('Language', [
+    `<div class="set-row static"><span class="set-ic">${icon('globe')}</span><span class="set-txt"><b>App language</b><span class="small muted">English / Čeština</span></span>${langSwitch()}</div>`,
+  ])}
+  ${setSection('Data & backup', [
+    setRow({ ic: 'database', title: canShareFiles() ? 'Back up to Drive / email' : 'Download backup', sub: `Last backup: ${lb ? (ago === 0 ? 'today' : `${ago} day${ago === 1 ? '' : 's'} ago`) : 'never'} · ${count}`, action: canShareFiles() ? 'export-share' : 'export' }),
+    canShareFiles() ? setRow({ ic: 'database', title: 'Download backup file', sub: 'Save a .json file to this device', action: 'export' }) : '',
+    `<label class="set-row"><span class="set-ic">${icon('database')}</span><span class="set-txt"><b>Restore backup</b><span class="small muted">Replace data with a backup file</span></span>${icon('right', 'chev')}<input type="file" id="import-file" accept="application/json,.json" hidden></label>`,
+    setRow({ ic: 'person', title: 'Progress photos backup', sub: 'Photos have their own backup', href: '#photos' }),
+    `<div class="set-row static"><span class="set-ic">${icon('shield')}</span><span class="set-txt"><b>Storage protection</b><span class="small muted" id="persist-status">Checking…</span></span></div>`,
+  ])}
+  ${setSection('Danger zone', [
+    setRow({ ic: 'trash', title: 'Delete all data', sub: 'Permanently erase everything in this app', action: 'reset', attrs: 'data-danger="1"' }),
+  ])}
+  </div>`;
+};
+views.settings.after = settingsAfter; // storage protection status + Restore (from app.js)
+
+Object.assign(actions, {
+  'ws-go': d => goDay(d.page, d.date > dkey() ? dkey() : d.date),
+});
+
+$$('[data-icon="settings"]').forEach(el => { el.innerHTML = icon('settings'); });

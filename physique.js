@@ -250,7 +250,7 @@ views.photos = () => {
       <li><b>Same pose:</b> relaxed, arms slightly away from your body; then the same with flexed muscles if you like.</li>
       <li><b>Every 2–4 weeks</b> is enough: changes are hard to see day to day.</li>
     </ul></div>`;
-  if (!ps.length) return head + `<div class="card empty" style="margin-bottom:16px">📸<br>No photos yet. Take your first front, side and back photos today. In a few weeks you’ll be glad you did.</div>` + tips;
+  if (!ps.length) return head + `<div class="card" style="margin-bottom:16px">${emptyState({ emoji: '📸', title: 'No photos yet', text: 'No photos yet. Take your first front, side and back photos today. In a few weeks you’ll be glad you did.', action: 'ph-add', label: 'Take photos' })}</div>` + tips;
 
   // comparison defaults
   const posesWith = POSES.filter(([id]) => poseDates(id).length);

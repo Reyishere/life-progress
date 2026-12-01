@@ -154,12 +154,9 @@ views.activity = () => {
   return `
   <div class="page-head">
     <div><h1>Sleep & activity</h1><p>Sleep, steps and cardio, and how they affect the rest of your life.</p></div>
-    <div class="row">
-      <button class="icon-btn" data-action="act-day" data-date="${dkey(addDays(parseKey(k), -1))}" aria-label="Previous day">${icon('left')}</button>
-      ${dayNavLabel(k)}
-      <button class="icon-btn" data-action="act-day" data-date="${dkey(addDays(parseKey(k), 1))}" ${k >= today ? 'disabled' : ''} aria-label="Next day">${icon('right')}</button>
-    </div>
+    <div class="row">${dayNavLabel(k)}${k !== today ? `<button class="btn sm primary" data-action="act-day" data-date="${today}">Back to today</button>` : ''}</div>
   </div>
+  ${weekStrip('activity')}
 
   <div class="grid cols-2" style="align-items:start">
     <div class="card stack">

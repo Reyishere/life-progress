@@ -177,7 +177,7 @@ function lifeScore(r) {
 let toastTimer;
 function toast(msg) {
   const t = $('#toast');
-  t.textContent = msg; t.classList.add('show');
+  t.textContent = msg; t.classList.remove('has-act'); t.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
 }
@@ -426,7 +426,7 @@ views.goals = () => {
     ${state.areas.map(a => `<button class="tab ${goalFilter === a.id ? 'active' : ''}" data-action="goal-filter" data-id="${a.id}">${esc(a.name)}</button>`).join('')}
     <button class="tab ${goalFilter === '' ? 'active' : ''}" data-action="goal-filter" data-id="">General</button>
   </div>
-  ${active.length ? `<div class="grid cols-2">${active.map(card).join('')}</div>` : `<div class="card empty">No active goals here yet. Try something like “Run 100 km this month” or “Save €5,000”.</div>`}
+  ${active.length ? `<div class="grid cols-2">${active.map(card).join('')}</div>` : `<div class="card">${emptyState({ emoji: '🎯', title: 'No goals yet', text: 'No active goals here yet. Try something like “Run 100 km this month” or “Save €5,000”.', action: 'add-goal', label: 'New goal' })}</div>`}
   ${done.length ? `<div class="section-title">Achieved 🎉 (${done.length})</div><div class="grid cols-2">${done.map(card).join('')}</div>` : ''}`;
 };
 
@@ -807,7 +807,7 @@ views.insights = () => {
     `<button class="tab ${insightsPeriod === n ? 'active' : ''}" data-action="insights-period" data-id="${n}">${l}</button>`).join('');
 
   if (!hasAny) return `<div class="page-head"><div><h1>Insights</h1><p>Patterns and forecasts from your data.</p></div></div>
-    <div class="card empty">Nothing to analyze yet. Add some habits and goals, and log your mood for a week or two. Insights will appear here automatically.</div>`;
+    <div class="card">${emptyState({ emoji: '📊', title: 'Nothing to analyze yet', text: 'Nothing to analyze yet. Add some habits and goals, and log your mood for a week or two. Insights will appear here automatically.' })}</div>`;
 
   const moodHabitCard = A.moodHabit.length
     ? divergingBars(A.moodHabit.map(x => ({ label: x.h.name, value: x.diff, title: `${x.h.name}: mood ${round(x.on)} on ${x.nOn} days done vs ${round(x.off)} on ${x.nOff} days skipped` })),
@@ -1261,6 +1261,11 @@ function render() {
     lastRendered = r;
     main.classList.remove('page-enter'); void main.offsetWidth; main.classList.add('page-enter');
     clearTimeout(enterTimer); enterTimer = setTimeout(() => main.classList.remove('page-enter'), 1400);
+  }
+  if (typeof dayAnim !== 'undefined' && dayAnim) { // swiped to another day: slide the page in from that side
+    main.classList.remove('day-next', 'day-prev'); void main.offsetWidth; main.classList.add('day-' + dayAnim);
+    setTimeout(() => main.classList.remove('day-next', 'day-prev'), 400);
+    dayAnim = '';
   }
   views[r].after?.();
   $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.route === r));

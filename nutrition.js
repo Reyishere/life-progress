@@ -672,7 +672,7 @@ function tabBody() {
     <div class="food-list" id="fa-list">${mineListHtml()}</div>`;
   if (c.tab === 'search') return `<div class="row" style="flex-wrap:nowrap"><input id="fa-sq" type="search" placeholder="Product name or barcode number…" value="${esc(c.sq)}" autocomplete="off">
       <button type="button" class="btn primary" data-fa="search" ${c.busy ? 'disabled' : ''}>Search</button></div>
-    <div class="food-list">${c.busy ? '<p class="muted small">Searching Open Food Facts…</p>' : c.status ? `<p class="muted small">${esc(c.status)}</p>` : ''}
+    <div class="food-list">${c.busy ? skeletonRows(5) : c.status ? `<p class="muted small">${esc(c.status)}</p>` : ''}
       ${(c.results || []).map((f, i) => foodRow(f, `data-fa="pick" data-src="res" data-id="${i}"`)).join('')}</div>
     <p class="small muted" style="margin:0">Data from <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>, a free community database. Check values against the label.</p>`;
   const noKey = `<p>AI features use your AI Coach key. <a href="#coach" data-fa="close">Set up the AI Coach</a> first.</p>`;
@@ -681,7 +681,7 @@ function tabBody() {
     if (!getKey()) return noKey;
     return `<textarea id="fa-ai" rows="3" placeholder="e.g. svíčková se 4 knedlíky a malé pivo, or: 2 eggs, toast with butter, coffee with milk">${esc(c.aiText)}</textarea>
       <div><button type="button" class="btn primary" data-fa="estimate" ${c.busy ? 'disabled' : ''}>${c.busy ? 'Estimating…' : '✦ Estimate'}</button></div>
-      ${err}${aiItemsHtml()}`;
+      ${c.busy ? skeletonRows(3) : err + aiItemsHtml()}`;
   }
   if (c.tab === 'photo') {
     if (!getKey()) return noKey;
@@ -694,7 +694,7 @@ function tabBody() {
         ? `<p class="small muted" style="margin:0">Photograph the nutrition table on the package, ideally the “per 100 g” column. The product is saved to My foods${c.manualBarcode ? ` with barcode ${esc(c.manualBarcode)}, so scanning finds it next time` : ''}.</p>`
         : `<input id="fa-pnote" placeholder="Optional details: “200 g rice”, “fried in butter”, “I ate half”" value="${esc(c.pnote || '')}">`}
       <div><button type="button" class="btn primary" data-fa="analyze" ${!c.photoBlob || c.busy ? 'disabled' : ''}>${c.busy ? 'Analyzing…' : label ? '✦ Read label' : '✦ Estimate meal'}</button></div>
-      ${err}${!label ? aiItemsHtml() : ''}
+      ${c.busy ? skeletonRows(label ? 2 : 3) : err + (!label ? aiItemsHtml() : '')}
       <p class="small muted" style="margin:0">The photo is sent to the AI only to analyze it and isn’t stored by the app. About 1–2 cents per photo.</p>`;
   }
   // manual
@@ -975,12 +975,11 @@ views.food = () => {
   <div class="page-head">
     <div><h1>Food</h1><p>Track calories and macros, and see how food connects to the rest of your life.</p></div>
     <div class="row">
-      <button class="btn sm" data-action="food-day" data-date="${yest}">‹</button>
       ${dayNavLabel(k)}
-      <button class="btn sm" data-action="food-day" data-date="${dkey(addDays(parseKey(k), 1))}" ${k >= today ? 'disabled' : ''}>›</button>
       ${k !== today ? `<button class="btn sm primary" data-action="food-day" data-date="${today}">Back to today</button>` : ''}
     </div>
   </div>
+  ${weekStrip('food')}
   <div class="capture-row">
     <button class="btn primary add-food-btn" data-action="food-add">${icon('plus')} Add food</button>
     ${canScan() ? `<button class="btn primary" data-action="food-scan">${icon('scan')} Scan</button>` : ''}
@@ -988,27 +987,13 @@ views.food = () => {
     <button class="btn primary" data-action="food-label">${icon('label')} Label</button>
   </div>
 
-  <div class="card food-summary">
-    <div class="kcal-big">
-      <div class="small muted">${t ? (left >= 0 ? 'Calories left' : 'Over target') : 'Calories eaten'}</div>
-      <div class="value">${t ? fmtKcal(Math.abs(left)) : fmtKcal(tot.kcal)}<span class="muted small"> kcal</span></div>
-      <div class="small muted">${t ? `${fmtKcal(tot.kcal)} eaten of ${fmtKcal(t.kcal)}` : '<a href="#food" data-action="food-targets">Set your daily targets</a>'}</div>
-    </div>
-    <div class="macros">
-      ${progressRow('Calories', tot.kcal, t?.kcal, 'kcal')}
-      ${MACROS.map(([id, l]) => progressRow(l, tot[id], t?.[id], 'g')).join('')}
-    </div>
-    <div class="row" style="align-self:flex-start">
-      <button class="btn sm" data-action="food-targets">🎯 ${t ? 'Recalculate' : 'Set targets'}</button>
-      ${t ? '<button class="btn sm ghost" data-action="food-targets-manual">Edit</button>' : ''}
-    </div>
-  </div>
+  ${macroRingsCard(k)}
 
   <div style="margin-top:16px">${waterCard(k)}</div>
 
   <div class="grid cols-2" style="margin-top:16px;align-items:start">
     <div class="stack">
-      ${!entries.length ? `<button class="card empty-day" data-action="food-add">${icon('plus')}<b>Nothing logged yet</b><span class="small muted">Tap to add food. It's sorted into breakfast, lunch, dinner or snacks by the time you ate.</span></button>` : ''}
+      ${!entries.length ? `<div class="card">${emptyState({ emoji: '🍽️', title: 'Nothing logged yet', text: "Tap to add food. It's sorted into breakfast, lunch, dinner or snacks by the time you ate.", action: 'food-add', label: 'Add food' })}</div>` : ''}
       ${MEALS.map(([id, label, icn]) => {
         // entries in time order; older entries without a time go first
         const es = entries.filter(e => e.meal === id).sort((a, b) => (a.t || '').localeCompare(b.t || ''));
@@ -1070,7 +1055,7 @@ views.food.after = () => {
 
 Object.assign(actions, {
   'food-day': d => { foodDate = d.date > dkey() ? dkey() : d.date; render(); },
-  'food-add': () => openAddFood(foodDate),
+  'food-add': () => openAddSheet(foodDate),
   'food-scan': () => { openAddFood(foodDate); startScan(); },
   'food-photo': () => startPhotoAdd(foodDate),
   'food-label': () => startPhotoAdd(foodDate, 'label'),
