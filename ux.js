@@ -22,14 +22,15 @@ function goDay(page, k, dir) {
   render();
 }
 
-// Mon–Sun of the week being viewed; dots mark days with entries. ‹ › move a whole week.
+// Mon–Sun of the week being viewed; dots mark days with entries. ‹ › move one day.
 function weekStrip(page) {
   const P = DAY_PAGES[page], k = P.get(), today = dkey();
   const start = parseKey(weekStart(parseKey(k)));
   const days = Array.from({ length: 7 }, (_, i) => dkey(addDays(start, i)));
-  const prevWk = dkey(addDays(start, -7)), nextWk = dkey(addDays(start, 7));
+  // ‹ › step one day; passing Monday or Sunday moves the strip to the neighbouring week.
+  const prevDay = dkey(addDays(parseKey(k), -1)), nextDay = dkey(addDays(parseKey(k), 1));
   return `<div class="week-strip" data-page="${page}">
-    <button class="ws-arrow" data-action="ws-go" data-page="${page}" data-date="${prevWk}" aria-label="Previous week">${icon('left')}</button>
+    <button class="ws-arrow" data-action="ws-go" data-page="${page}" data-date="${prevDay}" aria-label="Previous day">${icon('left')}</button>
     ${days.map(d => {
       const dt = parseKey(d), future = d > today;
       return `<button class="ws-day ${d === k ? 'on' : ''} ${d === today ? 'is-today' : ''}" data-action="ws-go" data-page="${page}" data-date="${d}" ${future ? 'disabled' : ''}>
@@ -37,7 +38,7 @@ function weekStrip(page) {
         <span class="ws-num num">${dt.getDate()}</span>
         <span class="ws-dot ${!future && P.has(d) ? 'has' : ''}"></span></button>`;
     }).join('')}
-    <button class="ws-arrow" data-action="ws-go" data-page="${page}" data-date="${nextWk > today ? today : nextWk}" ${days.at(-1) >= today ? 'disabled' : ''} aria-label="Next week">${icon('right')}</button>
+    <button class="ws-arrow" data-action="ws-go" data-page="${page}" data-date="${nextDay}" ${k >= today ? 'disabled' : ''} aria-label="Next day">${icon('right')}</button>
   </div>`;
 }
 
