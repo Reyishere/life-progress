@@ -8,16 +8,22 @@ const LANG_KEY = 'lifeprogress.lang';
 function getLang() { try { return localStorage.getItem(LANG_KEY) === 'cs' ? 'cs' : 'en'; } catch { return 'en'; } }
 function setLang(l) { try { localStorage.setItem(LANG_KEY, l); } catch { /* ignore */ } location.reload(); }
 const LANG = getLang();
-const appLocale = () => (LANG === 'cs' ? 'cs-CZ' : undefined);
+// Dates are always day/month/year and times 24-hour, whatever the phone's own settings:
+// Czech uses cs-CZ ("30. 11. 2026"), English uses en-GB ("30 Nov 2026"), never US month-first or AM/PM.
+const DATE_LOCALE = LANG === 'cs' ? 'cs-CZ' : 'en-GB';
+const appLocale = () => DATE_LOCALE;
 document.documentElement.lang = LANG;
 
 // Czech plural: 1 den · 2–4 dny · 5+ dní
 const plCs = (n, one, few, many) => { n = Math.abs(+n); return n === 1 ? one : n >= 2 && n <= 4 && n % 1 === 0 ? few : many; };
 
-// Dates follow the chosen language.
+{
+  const tld = Date.prototype.toLocaleDateString, tlt = Date.prototype.toLocaleTimeString, tls = Date.prototype.toLocaleString;
+  Date.prototype.toLocaleDateString = function (loc, opts) { return tld.call(this, loc ?? DATE_LOCALE, opts); };
+  Date.prototype.toLocaleTimeString = function (loc, opts) { return tlt.call(this, loc ?? DATE_LOCALE, { hour12: false, ...opts }); };
+  Date.prototype.toLocaleString = function (loc, opts) { return tls.call(this, loc ?? DATE_LOCALE, { hour12: false, ...opts }); };
+}
 if (LANG === 'cs') {
-  const tld = Date.prototype.toLocaleDateString;
-  Date.prototype.toLocaleDateString = function (loc, opts) { return tld.call(this, loc ?? 'cs-CZ', opts); };
   const nls = Number.prototype.toLocaleString;
   Number.prototype.toLocaleString = function (loc, opts) { return nls.call(this, loc ?? 'cs-CZ', opts); };
 }

@@ -771,3 +771,11 @@ dialog::backdrop { background: rgba(3, 4, 8, .6); backdrop-filter: blur(4px); -w
   .page-enter > *, .page-enter .ring-fg, .habit-check.pop .hc-box, .mood.on.pop { animation: none !important; }
   .btn:active, .quick:active, .habit-check:active, .mood:active { transform: none; }
 }
+
+/* Fixed-format date & time fields (day/month/year, 24-hour) */
+.dt-field { position: relative; display: flex; align-items: center; gap: 6px; width: 100%; }
+.dt-field .dt-text { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.dt-field .dt-cal { flex-shrink: 0; color: var(--accent); }
+.dt-field .dt-native { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
+.tm-text { font-variant-numeric: tabular-nums; letter-spacing: .04em; }
+.dt-text.bad, .tm-text.bad { outline: 2px solid var(--bad); outline-offset: 1px; }

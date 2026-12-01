@@ -94,7 +94,7 @@ function openAddPhotos(date = dkey()) {
   d.innerHTML = `<form class="form" id="ph-form" novalidate>
     <h2>Add progress photos</h2>
     <div class="field-row">
-      <label class="field"><span>Date</span><input type="date" name="date" value="${date}" max="${dkey()}"></label>
+      <label class="field"><span>Date</span>${dateInputHtml({ id: 'ph-date', name: 'date', value: date, max: dkey() })}</label>
       <label class="field"><span>Weight (kg, optional)</span><input type="number" step="0.1" name="weight" value="${weightNear(date) ?? ''}"></label>
     </div>
     <div class="ph-slots">${POSES.map(([id, name, icon]) => `<label class="ph-slot">

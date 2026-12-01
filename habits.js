@@ -190,7 +190,9 @@ function habitForm(h) {
       if (sched.type === 'weekly' && !(sched.times >= 1 && sched.times <= 7)) return 'Times per week must be 1–7';
       const target = Math.round(num(v.target) || 1);
       if (target < 1 || target > 100) return 'Amount per day must be 1–100';
-      const data = { name: v.name, areaId: v.areaId, schedule: sched, target, unit: v.unit, reminder: v.reminder || '' };
+      const reminder = normTime(v.reminder);
+      if (reminder === null) return 'Enter the reminder time as HH:MM (24-hour), e.g. 21:00';
+      const data = { name: v.name, areaId: v.areaId, schedule: sched, target, unit: v.unit, reminder: reminder || '' };
       const reminderChanged = data.reminder && data.reminder !== (h?.reminder || '');
       let hab = h;
       if (isNew) { hab = { id: uid(), created: dkey(), checks: {}, ...data }; state.habits.push(hab); }
@@ -295,7 +297,9 @@ Object.assign(actions, {
       ],
       onSubmit: v => {
         if (!v.title) return 'Write what to remind you';
-        if (!v.time) return 'Pick a time';
+        const time = normTime(v.time);
+        if (!time) return 'Enter the time as HH:MM (24-hour), e.g. 20:00';
+        v.time = time;
         const days = [].concat(v.days || []).map(Number);
         setTimeout(() => reminderSheet({ title: v.title, time: v.time, days, details: v.title }), 200);
       },

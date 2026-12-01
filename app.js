@@ -172,11 +172,88 @@ function toast(msg) {
   toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
 }
 
+/* ---------- Date & time fields: always day/month/year and 24-hour ----------
+   Phones show the built-in date/time pickers in the phone's own format (e.g. mm/dd/yyyy, AM/PM),
+   so these fields are typed text in a fixed format. The date field keeps the normal calendar
+   picker behind its 📅 button, and a hidden ISO value (YYYY-MM-DD) is what forms receive. */
+const DATE_SEP = LANG === 'cs' ? '.' : '/';
+function isoToDmy(iso) { if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || '')) return ''; const [y, m, d] = iso.split('-'); return `${d}${DATE_SEP}${m}${DATE_SEP}${y}`; }
+function dmyToIso(s) {
+  const m = String(s || '').trim().match(/^(\d{1,2})\s*[./\-\s]\s*(\d{1,2})\s*[./\-\s]\s*(\d{4})$/);
+  if (!m) return '';
+  const d = +m[1], mo = +m[2], y = +m[3], dt = new Date(y, mo - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d ? `${y}-${pad(mo)}-${pad(d)}` : '';
+}
+// "7" → "07:00", "730" → "07:30", "1930" → "19:30", "7:5" → "07:05"; null if not a valid 24-hour time.
+function normTime(s) {
+  s = String(s || '').trim();
+  if (!s) return '';
+  let h, mi;
+  const m = s.match(/^(\d{1,2})[:.](\d{1,2})$/);
+  if (m) { h = +m[1]; mi = +m[2]; }
+  else if (/^\d{1,4}$/.test(s)) { if (s.length <= 2) { h = +s; mi = 0; } else { h = +s.slice(0, s.length - 2); mi = +s.slice(-2); } }
+  else return null;
+  return h < 24 && mi < 60 ? `${pad(h)}:${pad(mi)}` : null;
+}
+function dateInputHtml({ id, name, value = '', max = '', required = false }) {
+  return `<span class="dt-field">
+    <input type="text" class="dt-text" id="${id}_t" inputmode="numeric" autocomplete="off" maxlength="10" placeholder="${LANG === 'cs' ? 'DD.MM.RRRR' : 'DD/MM/YYYY'}" value="${isoToDmy(value)}" data-for="${id}">
+    <button type="button" class="icon-btn dt-cal" data-pick="${id}" aria-label="Pick a date">${typeof icon === 'function' ? icon('calendar') : '📅'}</button>
+    <input type="date" class="dt-native" id="${id}" ${name ? `name="${name}"` : ''} value="${esc(value)}" ${max ? `max="${max}"` : ''} ${required ? 'required' : ''} tabindex="-1" aria-hidden="true">
+  </span>`;
+}
+function timeInputHtml({ id, name, value = '' }) {
+  return `<input type="text" class="tm-text" id="${id}" name="${name}" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="HH:MM" value="${esc(value)}">`;
+}
+// Typing helpers (work everywhere, including inside pop-up sheets).
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.classList?.contains('dt-text')) {
+    // keep only digits and add separators as you type: 30112026 → 30/11/2026
+    const raw = t.value;
+    if (!/[./\-\s]/.test(raw.slice(-1)) || raw.length > 10) {
+      const dg = raw.replace(/\D/g, '').slice(0, 8);
+      t.value = dg.length > 4 ? `${dg.slice(0, 2)}${DATE_SEP}${dg.slice(2, 4)}${DATE_SEP}${dg.slice(4)}` : dg.length > 2 ? `${dg.slice(0, 2)}${DATE_SEP}${dg.slice(2)}` : dg;
+    }
+    const nat = document.getElementById(t.dataset.for);
+    let iso = dmyToIso(t.value);
+    if (iso && nat.max && iso > nat.max) iso = '';
+    t.classList.toggle('bad', !!t.value && t.value.length >= 8 && !iso);
+    if (nat.value !== iso) { nat.value = iso; nat.dispatchEvent(new Event('change', { bubbles: true })); }
+  } else if (t.classList?.contains('tm-text')) {
+    const dg = t.value.replace(/\D/g, '').slice(0, 4);
+    if (!t.value.includes(':') || t.value.length > 5) t.value = dg.length > 2 ? `${dg.slice(0, 2)}:${dg.slice(2)}` : dg;
+    t.classList.toggle('bad', t.value.length === 5 && !normTime(t.value));
+  }
+}, true);
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.classList?.contains('dt-native')) { // picked in the calendar → show it day-first
+    const txt = document.getElementById(t.id + '_t');
+    if (txt && dmyToIso(txt.value) !== t.value) txt.value = isoToDmy(t.value);
+  }
+}, true);
+document.addEventListener('focusout', e => {
+  const t = e.target;
+  if (t.classList?.contains('tm-text') && t.value) { const n = normTime(t.value); if (n) { t.value = n; t.classList.remove('bad'); } }
+}, true);
+document.addEventListener('click', e => {
+  const b = e.target.closest?.('.dt-cal');
+  if (!b) return;
+  e.preventDefault();
+  const nat = document.getElementById(b.dataset.pick);
+  try { nat.showPicker(); } catch { nat.focus(); }
+}, true);
+
 function fieldHtml(f) {
   const id = 'f_' + f.name;
   const req = f.required ? 'required' : '';
   let input;
-  if (f.type === 'select') {
+  if (f.type === 'date') {
+    return `<label class="field" for="${id}_t" ${f.hidden ? 'hidden' : ''} data-field="${f.name}"><span>${esc(f.label)}</span>${dateInputHtml({ id, name: f.name, value: f.value, max: f.max, required: f.required })}${f.hint ? `<small class="muted">${esc(f.hint)}</small>` : ''}</label>`;
+  } else if (f.type === 'time') {
+    input = timeInputHtml({ id, name: f.name, value: f.value });
+  } else if (f.type === 'select') {
     input = `<select id="${id}" name="${f.name}">${f.options.map(o => `<option value="${esc(o.value)}" ${o.selected || o.value === f.value ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`;
   } else if (f.type === 'textarea') {
     input = `<textarea id="${id}" name="${f.name}" rows="3" placeholder="${esc(f.placeholder || '')}">${esc(f.value)}</textarea>`;
@@ -361,7 +438,7 @@ views.journal = () => {
     <form class="card stack" id="journal-form">
       <div class="row">
         <h2>${journalDate === dkey() ? 'Today' : fmtDate(journalDate, { weekday: 'long', month: 'long', day: 'numeric' })}</h2><span class="spacer"></span>
-        <input type="date" id="j-date" value="${journalDate}" max="${dkey()}" style="width:auto">
+        <span style="width:170px">${dateInputHtml({ id: 'j-date', value: journalDate, max: dkey() })}</span>
       </div>
       <div class="moods">${MOODS.map(m => `<label><input type="radio" name="mood" value="${m.v}" ${e.mood === m.v ? 'checked' : ''}><span class="mood ${e.mood === m.v ? 'on' : ''}" title="${m.l}" style="display:grid;place-items:center">${m.e}</span></label>`).join('')}</div>
       <label class="field"><span>What happened? What are you grateful for? What did you learn?</span>

@@ -46,7 +46,7 @@ function buildSnapshot() {
   const cfg = aiCfg();
   const today = dkey();
   const L = [];
-  L.push(`Today is ${parseKey(today).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })} (${today}).`);
+  L.push(`Today is ${parseKey(today).toLocaleDateString('en-GB', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })} (${today}).`);
 
   const rs = sortedRatings();
   L.push('', '## Life areas (self-rated 1–10)');

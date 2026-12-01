@@ -49,7 +49,10 @@ function sleepForm(date) {
       { name: 'q', label: 'How well did you sleep?', type: 'select', options: SLEEP_Q.map((e, i) => ({ value: String(i + 1), label: `${e} ${['Terrible', 'Poor', 'Okay', 'Good', 'Great'][i]}`, selected: (s.q || 3) === i + 1 })) },
     ],
     onSubmit: v => {
-      if (!v.date || !v.bed || !v.wake) return 'Fill in both times';
+      if (!v.date) return 'Pick a day';
+      const bed = normTime(v.bed), wake = normTime(v.wake);
+      if (!bed || !wake) return 'Enter both times as HH:MM (24-hour), e.g. 23:30';
+      v.bed = bed; v.wake = wake;
       const h = hoursBetween(v.bed, v.wake); // validate before changing anything
       if (h > 16) return 'That’s more than 16 hours. Check the times';
       if (v.date !== date) delete act().sleep[date];
