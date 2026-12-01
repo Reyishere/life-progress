@@ -794,3 +794,5 @@ dialog::backdrop { background: rgba(3, 4, 8, .6); backdrop-filter: blur(4px); -w
 /* Scanner: type the number instead */
 .scan-type { gap: 8px; flex-wrap: nowrap; }
 .scan-type input { flex: 1; min-width: 0; }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
+.scanned-code { margin-top: 4px; }

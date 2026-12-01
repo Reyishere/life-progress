@@ -373,7 +373,14 @@ function logRaw(item, meal, date, t = nowTime()) {
 // Each camera frame is cut to the area inside the white box (bigger, sharper barcode) and read by
 // Chrome's built-in barcode reader when the phone has one, and by a backup reader (ZXing) as well,
 // so it works even on phones where the built-in reader is missing or silently returns nothing.
-const SCAN_BUILD = 's3';
+const SCAN_BUILD = 's4';
+// Food barcodes end with a check digit: a misread almost always fails this test.
+function validGtin(code) {
+  if (!/^(\d{8}|\d{12}|\d{13}|\d{14})$/.test(code)) return false;
+  const d = [...code].map(Number), check = d.pop();
+  const sum = d.reverse().reduce((t, x, i) => t + x * (i % 2 ? 1 : 3), 0);
+  return (10 - (sum % 10)) % 10 === check;
+}
 const canScan = () => !!navigator.mediaDevices?.getUserMedia;
 const SCAN_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
 let backupDetector = null;
@@ -452,15 +459,23 @@ async function startScan() {
     };
     const started = Date.now();
     let hinted = false;
+    const votes = new Map(); // a code must be read in 2 frames (short 8-digit codes: 3) before it counts
     while (live()) {
       let hit = null;
       if (v.readyState >= 2 && v.videoWidth) {
         info.size = `${v.videoWidth}×${v.videoHeight}`;
         const img = grabFrame(v, cv, info.frames % 4 === 3); // every 4th frame: whole picture
         info.frames++;
-        const ok = codes => codes.find(x => /^\d{8,14}$/.test(x.rawValue));
-        if (native) hit = ok(await read(native, img));
-        if (!hit && backup && live()) hit = ok(await read(backup, img));
+        const seen = new Set();
+        if (native) (await read(native, img)).forEach(x => seen.add(x.rawValue));
+        if (backup && live()) (await read(backup, img)).forEach(x => seen.add(x.rawValue));
+        for (const code of seen) {
+          if (!validGtin(code)) continue;
+          const n = (votes.get(code) || 0) + 1;
+          votes.set(code, n);
+          if (n >= (code.length === 8 ? 3 : 2)) { hit = { rawValue: code }; break; }
+        }
+        if (votes.size) info.err = 'reading ' + [...votes.keys()].slice(-1)[0];
       }
       showInfo();
       if (hit && live()) {
@@ -493,14 +508,14 @@ async function lookupScanned(code) {
   if (!c) return;
   c.scan = false;
   const mine = nut().foods.find(f => f.barcode === code);
-  if (mine) { c.sel = { food: mine, grams: mine.serving?.grams || 100 }; renderAdd(); autoFocus($('#fa-grams'), true); return; }
+  if (mine) { c.sel = { food: mine, grams: mine.serving?.grams || 100, code }; renderAdd(); autoFocus($('#fa-grams'), true); return; }
   c.tab = 'search'; c.sq = code; c.busy = true; c.results = null; c.status = '';
   renderAdd();
   try {
     const res = await offBarcode(code);
     if (addCtx !== c) return;
     c.busy = false;
-    if (res.length) { c.sel = { food: res[0], grams: res[0].serving?.grams || 100 }; renderAdd(); autoFocus($('#fa-grams'), true); return; }
+    if (res.length) { c.sel = { food: res[0], grams: res[0].serving?.grams || 100, code }; renderAdd(); autoFocus($('#fa-grams'), true); return; }
     c.tab = 'manual'; c.manualBarcode = code;
     c.manualNote = `Barcode ${code} isn’t in the database yet. Enter the values from the label once and it will be found instantly next time.`;
   } catch (e) {
@@ -618,7 +633,8 @@ function amountStep() {
   const sv = f.serving;
   return `<button type="button" class="btn sm ghost" data-fa="back" style="align-self:flex-start">‹ Back to list</button>
     <div><b>${esc(f.name)}</b>${f.brand ? ` <span class="muted">· ${esc(f.brand)}</span>` : ''}
-      <div class="small muted">Per 100 g: ${fmtKcal(f.per.kcal)} kcal · P ${f.per.protein} g · C ${f.per.carbs} g · F ${f.per.fat} g</div></div>
+      <div class="small muted">Per 100 g: ${fmtKcal(f.per.kcal)} kcal · P ${f.per.protein} g · C ${f.per.carbs} g · F ${f.per.fat} g</div>
+      ${s.code ? `<div class="small muted scanned-code">Barcode <b class="num no-tr">${esc(s.code)}</b> · <button type="button" class="linkbtn" data-fa="scan">Wrong product? Scan again</button></div>` : ''}</div>
     <div class="row">
       <label class="field" style="width:130px"><span>Amount (g)</span><input id="fa-grams" type="number" min="1" step="any" value="${s.grams}"></label>
       ${sv ? `<div class="row" style="align-self:flex-end">${[0.5, 1, 2].map(x => `<button type="button" class="btn sm" data-fa="srv" data-x="${x}">${x === 0.5 ? '½' : x}× ${esc(sv.label)}</button>`).join('')}</div>` : ''}

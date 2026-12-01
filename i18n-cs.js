@@ -62,6 +62,7 @@ registerCs({
   'Meal': 'Jídlo', 'Save as a meal': 'Uložit jako jídlo', 'e.g. My usual breakfast': 'např. Moje obvyklá snídaně',
   'Or type the barcode number': 'Nebo napiš číslo kódu', 'Find': 'Najít', 'A barcode has 8–14 digits': 'Čárový kód má 8–14 číslic',
   'Not reading? Hold the barcode flat, 10–20 cm away, in good light — or type the number below.': 'Nenačítá se? Drž kód rovně, 10–20 cm od kamery, při dobrém světle — nebo napiš číslo níže.',
+  'Wrong product? Scan again': 'Špatný produkt? Naskenovat znovu', 'Barcode': 'Čárový kód',
   'Add food': 'Přidat jídlo', 'Nothing logged yet': 'Zatím nic zapsáno', 'Auto (by time)': 'Automaticky (podle času)',
   "Tap to add food. It's sorted into breakfast, lunch, dinner or snacks by the time you ate.": 'Klepni a přidej jídlo. Podle času se zařadí do snídaně, oběda, večeře nebo svačin.',
   'My foods': 'Moje potraviny', 'Manual': 'Ručně', 'Photo (AI)': 'Fotka (AI)', 'Photo AI': 'Foto AI', 'Describe (AI)': 'Popsat (AI)', 'Filter my foods…': 'Hledat v mých potravinách…',
