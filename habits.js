@@ -142,13 +142,13 @@ views.habits = () => {
       const a = areaOf(h.areaId), t = hTarget(h);
       return `<div class="habit-row">
         <button class="habit-name" data-action="edit-habit" data-id="${h.id}">
-          <b>${esc(h.name)}</b>
+          <b>${h.icon ? `<span class="hn-ic">${esc(h.icon)}</span>` : ''}${esc(h.name)}</b>
           <span class="small muted">${scheduleText(h)} · ${Math.round(rate30(h) * 100)}% · best ${bestStreak(h)}${h.reminder ? ` · ⏰ ${esc(h.reminder)}` : ''}</span>
         </button>
         <div class="days">${days.map(k => {
           const c = hCount(h, k), done = c >= t, due = hDue(h, k) || done;
           const cls = done ? 'on' : c > 0 ? 'part' : !due ? 'rest' : '';
-          return `<button class="day ${cls} ${k === today ? 'today' : ''}" style="${done ? `background:${esc(a.color)}` : ''}" title="${fmtDate(k, { weekday: 'short', month: 'short', day: 'numeric' })}${t > 1 ? `: ${c}/${t}` : ''}${!due ? ' (rest day)' : ''}" data-action="toggle-habit" data-id="${h.id}" data-date="${k}">${done ? '✓' : c > 0 ? c : !due ? '·' : ''}</button>`;
+          return `<button class="day ${cls} ${k === today ? 'today' : ''}" style="${done ? `background:${!h.areaId || a.id === 'general' ? 'var(--accent)' : esc(a.color)}` : ''}" title="${fmtDate(k, { weekday: 'short', month: 'short', day: 'numeric' })}${t > 1 ? `: ${c}/${t}` : ''}${!due ? ' (rest day)' : ''}" data-action="toggle-habit" data-id="${h.id}" data-date="${k}">${done ? '✓' : c > 0 ? c : !due ? '·' : ''}</button>`;
         }).join('')}</div>
         <div class="streak">🔥 <b>${streak(h)}</b> ${hSched(h).type === 'weekly' ? 'wk' : streak(h) === 1 ? 'day' : 'days'}</div>
       </div>`;

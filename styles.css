@@ -1032,3 +1032,62 @@ html, body { overflow-x: clip; }
 @media (min-width: 761px) { .back-today { bottom: 24px; left: calc(50% + 120px); } }
 @media (prefers-reduced-motion: reduce) { .back-today { animation: none; } }
 #main > .back-today, .page-enter > .back-today, #main.day-next > .back-today, #main.day-prev > .back-today { animation: bt-in .25s cubic-bezier(.2, .8, .2, 1) both !important; }
+
+/* ===== Lively sub-pages ===== */
+.pg-badge { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; margin-right: 10px; vertical-align: -6px;
+  background: linear-gradient(135deg, var(--g1), var(--g2)); color: #0a0b10; box-shadow: 0 6px 18px -6px var(--g1); }
+.pg-badge .i { width: 19px; height: 19px; stroke-width: 2.2; }
+/* Stat tiles */
+.stat-tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; }
+@media (min-width: 761px) { .stat-tiles { grid-template-columns: repeat(4, 1fr); } }
+.stat-tile { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 2px; padding: 14px; border-radius: 20px; border: 1px solid var(--border);
+  background: radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--c) 22%, transparent), transparent 60%), var(--panel); }
+.st-ic { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 20%, transparent); color: var(--c); margin-bottom: 6px; }
+.st-ic .i { width: 19px; height: 19px; }
+.st-v { font-size: 1.65rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
+.st-v small { font-size: .9rem; color: var(--muted); font-weight: 600; }
+.st-l { font-size: .8rem; font-weight: 600; }
+.st-s { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-trend { font-weight: 700; } .st-trend.up { color: #a3ff5e; } .st-trend.down { color: #ff5c7a; }
+/* Highlighted finding */
+.hl-finding { --t: #3dd9ff; display: flex; gap: 14px; align-items: flex-start; padding: 16px; margin-bottom: 14px; border-radius: 20px;
+  border: 1px solid color-mix(in srgb, var(--t) 40%, transparent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--t) 20%, transparent), color-mix(in srgb, var(--t) 4%, transparent) 70%), var(--panel); }
+.hl-finding.tone-good { --t: #a3ff5e; } .hl-finding.tone-bad { --t: #ff5c7a; } .hl-finding.tone-warn { --t: #ffb341; } .hl-finding.tone-info { --t: #3dd9ff; }
+.hl-ic { flex-shrink: 0; width: 48px; height: 48px; border-radius: 15px; display: grid; place-items: center; font-size: 1.6rem; background: color-mix(in srgb, var(--t) 22%, transparent); }
+.hl-k { font-size: .7rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--t); margin-bottom: 3px; }
+.hl-t { line-height: 1.45; }
+/* Findings list: coloured icon bubbles instead of grey boxes */
+.findings.lively { gap: 8px; }
+.findings.lively li { --t: #3dd9ff; align-items: flex-start; gap: 12px; padding: 12px; border-radius: 16px; border: 1px solid var(--border); border-left: 0;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--t) 10%, transparent), transparent 60%); }
+.findings.lively li.tone-good { --t: #a3ff5e; } .findings.lively li.tone-bad { --t: #ff5c7a; } .findings.lively li.tone-warn { --t: #ffb341; } .findings.lively li.tone-info { --t: #3dd9ff; }
+.findings.lively .f-icon { flex-shrink: 0; width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; font-size: 1.1rem; background: color-mix(in srgb, var(--t) 20%, transparent); }
+.more-findings { margin-top: 8px; }
+.more-findings > summary { list-style: none; cursor: pointer; display: inline-flex; padding: 6px 14px; border-radius: 99px; background: var(--panel-2); border: 1px solid var(--border); font-size: .85rem; font-weight: 600; }
+.more-findings > summary::-webkit-details-marker { display: none; }
+.more-findings[open] > summary { margin-bottom: 8px; }
+/* Goal forecasts with rings */
+.forecasts.lively { gap: 10px; }
+.forecasts.lively .forecast { --t: #3dd9ff; display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 16px; border: 1px solid var(--border); background: var(--panel); }
+.forecast.fc-good { --t: #a3ff5e; } .forecast.fc-bad { --t: #ff5c7a; } .forecast.fc-warn { --t: #ffb341; } .forecast.fc-info { --t: #3dd9ff; }
+.fc-ringwrap { position: relative; flex-shrink: 0; width: 54px; height: 54px; display: grid; place-items: center; }
+.fc-ringwrap > span { position: absolute; font-size: .78rem; font-weight: 700; }
+.fc-ring { position: absolute; inset: 0; width: 100%; height: 100%; }
+.fc-ring .ring-bg { fill: none; stroke: rgba(255, 255, 255, .08); stroke-width: 5; }
+.fc-ring .ring-fg { fill: none; stroke: var(--t); stroke-width: 5; stroke-linecap: round; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--t) 60%, transparent)); }
+.fc-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+/* Fold cards: a little colour on the left */
+.card.fold > summary h2 { font-size: .95rem; }
+/* Weekly review tiles */
+.card.stat.lively { position: relative; overflow: hidden; background: radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--c) 20%, transparent), transparent 60%), var(--panel); }
+.card.stat.lively .value { color: var(--text); }
+/* Goals: coloured by life area */
+.card.goal.lively { position: relative; overflow: hidden; border-left: 3px solid var(--area);
+  background: radial-gradient(110% 80% at 0% 0%, color-mix(in srgb, var(--area) 14%, transparent), transparent 55%), var(--panel); }
+.card.goal.lively .bar i { box-shadow: 0 0 10px color-mix(in srgb, var(--area) 60%, transparent); }
+/* Habits: emoji + brighter done days */
+.hn-ic { margin-right: 6px; }
+.habit-row .day.on { color: rgba(10, 11, 16, .8); box-shadow: 0 0 10px -2px color-mix(in srgb, currentColor 0%, rgba(163, 255, 94, .45)); border-color: transparent; }
+.forecasts.lively .forecast { flex-direction: row; }
+.forecasts.lively .forecast.fc-good { --t: #a3ff5e; } .forecasts.lively .forecast.fc-bad { --t: #ff5c7a; } .forecasts.lively .forecast.fc-warn { --t: #ffb341; } .forecasts.lively .forecast.fc-info { --t: #3dd9ff; }

@@ -317,3 +317,22 @@ Object.assign(actions, {
 });
 
 $$('[data-icon="settings"]').forEach(el => { el.innerHTML = icon('settings'); });
+
+
+/* ---------- Lively sub-pages ---------- */
+// A coloured number tile (Insights): icon bubble, big value, label, small line underneath.
+function statTile({ ic, c, label, value, sub }) {
+  return `<div class="stat-tile" style="--c:${c}"><span class="st-ic">${icon(ic)}</span><span class="st-v num">${value}</span><span class="st-l">${label}</span><span class="st-s small">${sub}</span></div>`;
+}
+// Each sub-page gets a coloured icon badge next to its title.
+const PAGE_BADGES = {
+  habits: ['listcheck', '#a3ff5e', '#5effc4'], goals: ['target', '#3dd9ff', '#7b61ff'], activity: ['moon', '#7b61ff', '#3dd9ff'],
+  photos: ['person', '#ff8a3d', '#ff5c7a'], journal: ['book', '#b18cff', '#ff7ac6'], review: ['calendar', '#5effc4', '#3dd9ff'],
+  insights: ['chart', '#ffd23d', '#ff8a3d'], areas: ['compass', '#5effc4', '#a3ff5e'], settings: ['settings', '#8a8fb0', '#c4c8e0'],
+  coach: ['sparkles', '#b18cff', '#3dd9ff'], report: ['sparkles', '#ffb341', '#ff5c7a'], food: ['utensils', '#ff6b3d', '#ffb341'],
+};
+function decoratePage(r, main) {
+  const b = PAGE_BADGES[r], h1 = main.querySelector('.page-head h1');
+  if (!b || !h1 || h1.querySelector('.pg-badge')) return;
+  h1.insertAdjacentHTML('afterbegin', `<span class="pg-badge" style="--g1:${b[1]};--g2:${b[2]}">${icon(b[0])}</span>`);
+}
