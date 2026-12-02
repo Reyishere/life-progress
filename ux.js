@@ -331,10 +331,17 @@ const PAGE_BADGES = {
   insights: ['chart', '#ffd23d', '#ff8a3d'], areas: ['compass', '#5effc4', '#a3ff5e'], settings: ['settings', '#8a8fb0', '#c4c8e0'],
   coach: ['sparkles', '#b18cff', '#3dd9ff'], report: ['sparkles', '#ffb341', '#ff5c7a'], food: ['utensils', '#ff6b3d', '#ffb341'],
 };
+let decoLast = null, coachFrom = 'today';
 function decoratePage(r, main) {
+  // The coach chat is full-screen on phones: no bottom menu (a back button takes you out).
+  document.body.classList.toggle('no-nav', r === 'coach');
+  if (r === 'coach' && decoLast !== 'coach') { coachJump = true; if (decoLast) coachFrom = decoLast; }
+  decoLast = r;
   const b = PAGE_BADGES[r], h1 = main.querySelector('.page-head h1');
   if (!b || !h1 || h1.querySelector('.pg-badge')) return;
   h1.insertAdjacentHTML('afterbegin', `<span class="pg-badge" style="--g1:${b[1]};--g2:${b[2]}">${icon(b[0])}</span>`);
 }
 
 ICONS.send = '<path d="M12 19V5M5 12l7-7 7 7"/>';
+
+Object.assign(actions, { 'coach-back': () => { location.hash = '#' + (coachFrom && coachFrom !== 'coach' ? coachFrom : 'today'); } });

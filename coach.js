@@ -270,7 +270,7 @@ async function sendToCoach(text) {
   c.messages.push({ role: 'user', content: text, date: dkey() });
   coachPending = { text: '' };
   coachError = '';
-  save(); render(); scrollChat();
+  coachJump = true; save(); render();
   let raf = 0;
   try {
     const msg = await callClaude({
@@ -286,7 +286,7 @@ async function sendToCoach(text) {
         if (!raf) raf = setTimeout(() => {
           raf = 0;
           const el = $('#coach-pending');
-          if (el && coachPending) { el.innerHTML = renderMd(coachPending.text) || '<span class="typing-dots"><i></i><i></i><i></i></span>'; scrollChat(); }
+          if (el && coachPending) el.innerHTML = renderMd(coachPending.text) || '<span class="typing-dots"><i></i><i></i><i></i></span>'; // no auto-scroll: read at your own pace
         }, 50);
       },
     });
@@ -306,8 +306,8 @@ async function sendToCoach(text) {
   }
   coachPending = null;
   commit();
-  scrollChat();
 }
+let coachJump = true; // scroll to the newest message once (opening the chat, sending)
 function scrollChat() { if ($('#chat')) window.scrollTo(0, document.documentElement.scrollHeight); }
 
 function coachSettings() {
@@ -496,7 +496,7 @@ views.coach = () => {
   const c = coachState();
   const model = currentModel(), sp = spendThisMonth(), cfg = aiCfg();
   const head = `<div class="page-head">
-    <div><h1>AI Coach</h1><p>Personal advice based on your goals, habits, moods and reviews.</p></div>
+    <div class="coach-title"><button class="coach-back" data-action="coach-back" aria-label="Back">${icon('left')}</button><div><h1>AI Coach</h1><p>Personal advice based on your goals, habits, moods and reviews.</p></div></div>
     <div class="row">
       ${c.messages.length ? '<button class="btn sm" data-action="coach-new">＋ New chat</button>' : ''}
       <a class="btn sm" href="#report">📅 Report</a>
@@ -558,7 +558,7 @@ views.coach.after = () => {
     if (e.isComposing || e.keyCode === 229) return;
     if (hardKeyboard && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
   });
-  scrollChat();
+  if (coachJump) { coachJump = false; setTimeout(scrollChat, 0); } // after render() restores the old scroll position
   if (!coachPending) autoFocus(input); // on phones the keyboard opens only when you tap the box
 };
 
