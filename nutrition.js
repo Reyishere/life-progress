@@ -514,6 +514,35 @@ function frameBrightness(cv) {
   for (let i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2];
   return sum / (d.length / 4) / 3;
 }
+// The camera needs a moment to switch on, so it starts early: when the Add food menu opens, or when the finger
+// touches a Scan button. Only once a scan has worked before, so opening the menu never asks for permission.
+const CAM_OK = 'lifeprogress.camOk';
+const openCamera = () => navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+let warm = null, warmTimer = 0; // a camera started early and not used yet
+function warmCamera(ms) { // switched off again after ms unless a scan takes it over
+  try { if (!canScan() || !localStorage.getItem(CAM_OK)) return; } catch { return; }
+  warm ||= openCamera();
+  warm.catch(() => { warm = null; });
+  clearTimeout(warmTimer); warmTimer = setTimeout(coolCamera, ms);
+}
+function coolCamera() {
+  clearTimeout(warmTimer);
+  warm?.then(s => s.getTracks().forEach(t => t.stop())).catch(() => {});
+  warm = null;
+}
+function takeCamera() {
+  clearTimeout(warmTimer);
+  const cam = warm;
+  warm = null;
+  return cam ? cam.catch(openCamera) : openCamera();
+}
+(() => {
+  const onScan = e => e.target.closest?.('[data-action="food-scan"], [data-action="today-scan"], [data-sheet="sheet-scan"], [data-fa="scan"]');
+  const menuOpen = () => !!$('#modal .add-sheet') && $('#modal').open;
+  document.addEventListener('pointerdown', e => { if (onScan(e)) warmCamera(menuOpen() ? 30000 : 1500); }, { passive: true });
+  document.addEventListener('pointercancel', () => { if (warm && !menuOpen()) coolCamera(); }, { passive: true }); // it was a scroll, not a tap
+  document.addEventListener('visibilitychange', () => { if (document.hidden) coolCamera(); });
+})();
 async function startScan() {
   const c = addCtx;
   if (!c) return;
@@ -522,7 +551,7 @@ async function startScan() {
   const live = () => addCtx === c && c.scan && c.scanId === token;
   c.scan = true; c.sel = null; c.torchOn = false;
   // The camera is asked for first; everything else (the readers) waits until its picture is on screen.
-  const camera = navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+  const camera = takeCamera();
   camera.catch(() => {}); // handled below
   renderAdd();
   const info = { native: null, backup: 'loading', frames: 0, err: '' };
@@ -535,6 +564,7 @@ async function startScan() {
   let stream = null;
   try {
     stream = await camera;
+    try { localStorage.setItem(CAM_OK, '1'); } catch { /* ignore */ }
     if (!live()) { stream.getTracks().forEach(t => t.stop()); return; }
     c.stream = stream;
     const v = $('#fa-video');

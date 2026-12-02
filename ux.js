@@ -158,6 +158,7 @@ function openAddSheet(date) {
       </div>`).join('')}</div>` : `<p class="small muted" style="margin:0">Foods you add show up here, so you can log them again with one tap.</p>`}
   </div>`;
   if (!d.open) d.showModal();
+  warmCamera(30000);
 }
 function findLogEntry(id) {
   for (const es of Object.values(nut().log)) { const e = es.find(x => x.id === id); if (e) return e; }
@@ -168,6 +169,7 @@ $('#modal').addEventListener('click', e => {
   if (!el || addCtx || sheetDate == null) return;
   const a = el.dataset.sheet, date = sheetDate;
   if (a === 'close') { $('#modal').close(); return; }
+  if (a !== 'sheet-scan') coolCamera(); // the photo tiles need the camera free
   const open = tab => { openAddFood(date); addCtx.tab = tab; renderAdd(); };
   if (a === 'sheet-search') open('search');
   else if (a === 'sheet-mine') open('mine');
@@ -194,7 +196,7 @@ $('#modal').addEventListener('click', e => {
     });
   }
 });
-$('#modal').addEventListener('close', () => { if (!$('#modal').open) sheetDate = null; }); // (ignore if reopened meanwhile)
+$('#modal').addEventListener('close', () => { if (!$('#modal').open) { sheetDate = null; coolCamera(); } }); // (ignore if reopened meanwhile)
 
 /* ---------- Macro rings (Food) ---------- */
 function macroRing({ eaten, target, unit, label, grad, size = 'sm' }) {
