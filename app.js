@@ -1317,8 +1317,10 @@ function render() {
   // Entering a page (not re-rendering after a tap): cards glide in and rings sweep up.
   if (r !== lastRendered) {
     lastRendered = r;
-    main.classList.remove('page-enter'); void main.offsetWidth; main.classList.add('page-enter');
-    clearTimeout(enterTimer); enterTimer = setTimeout(() => main.classList.remove('page-enter'), 1400);
+    const cls = typeof pageAnim !== 'undefined' && pageAnim ? 'page-' + pageAnim : 'page-enter'; // swiped: slide in from that side
+    if (cls !== 'page-enter') pageAnim = '';
+    main.classList.remove('page-enter', 'page-next', 'page-prev'); void main.offsetWidth; main.classList.add(cls);
+    clearTimeout(enterTimer); enterTimer = setTimeout(() => main.classList.remove(cls), cls === 'page-enter' ? 1400 : 400);
   }
   if (typeof dayAnim !== 'undefined' && dayAnim) { // swiped to another day: slide the page in from that side
     main.classList.remove('day-next', 'day-prev'); void main.offsetWidth; main.classList.add('day-' + dayAnim);
@@ -1328,18 +1330,10 @@ function render() {
   if (typeof decoratePage === 'function') decoratePage(r, main);
   views[r].after?.();
   $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.route === r));
-  $('#more-btn').classList.toggle('active', !!$(`#nav-more [data-route="${r}"]`));
+  $('#more-btn').classList.toggle('active', r === 'more' || !!$(`#nav-more [data-route="${r}"]`));
   window.scrollTo(0, y);
 }
 
-// Phone menu: "More" opens a panel with the less-used pages.
-function setMoreOpen(open) {
-  document.body.classList.toggle('more-open', open);
-  $('#more-btn').setAttribute('aria-expanded', String(open));
-}
-$('#more-btn').addEventListener('click', e => { e.stopPropagation(); setMoreOpen(!document.body.classList.contains('more-open')); });
-document.addEventListener('click', e => { if (!e.target.closest('#nav-more')) setMoreOpen(false); });
-window.addEventListener('hashchange', () => setMoreOpen(false));
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
 // Another tab saved: reload, but not while a form is open here (its edit would be lost).
 window.addEventListener('storage', e => { if (e.key === STORE && !$('#modal').open) { state = load(); render(); } });

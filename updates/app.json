@@ -1,7 +1,7 @@
 {
-  "build": 38,
-  "file": "updates/life-progress-38.zip",
-  "sha256": "3fa08871b48c4bd830b2ebcd9c6fb1f550c274ef43a2b7d9e088e5e8b02cfb84",
+  "build": 39,
+  "file": "updates/life-progress-39.zip",
+  "sha256": "b6d6ce20f9b707a9a36a389d3d1454249ac6d841f37fd061ce606b18d2eba38e",
   "minShell": 1,
   "shell": {
     "code": 1,

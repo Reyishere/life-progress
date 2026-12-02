@@ -1,8 +1,8 @@
 'use strict';
-/* Mobile UI layer: week strip + swipe between days, the add-food sheet, macro rings, the
+/* Mobile UI layer: week strip, swipe between the main pages, the More page, the add-food sheet, macro rings, the
    "For you" carousel, loading skeletons, empty states, swipe-down to close pop-ups, Settings. */
 
-/* ---------- Days: week strip and swiping ---------- */
+/* ---------- Days: week strip; swiping between pages ---------- */
 // Pages that show one day, how to read/change their day, and whether a day has anything logged.
 const DAY_PAGES = {
   today: { get: () => todayDate, set: k => { todayDate = k; },
@@ -43,19 +43,21 @@ function weekStrip(page) {
   ${k !== today ? `<button class="back-today" data-action="ws-go" data-page="${page}" data-date="${today}">Back to today</button>` : ''}`;
 }
 
-// Swipe left/right anywhere on the page (except on things that scroll sideways) to change the day.
+// Swipe left/right anywhere on a main page (except on things that scroll sideways) to go to the next one in the menu.
+const SWIPE_PAGES = ['today', 'food', 'progress', 'coach', 'more'];
+let pageAnim = ''; // 'next' / 'prev': which side the new page slides in from
 (() => {
   let sx = 0, sy = 0, st = 0, tracking = false;
   const scrollsSideways = el => {
     for (let n = el; n && n !== document.body; n = n.parentElement) {
       if (n.scrollWidth > n.clientWidth + 4 && /(auto|scroll)/.test(getComputedStyle(n).overflowX)) return true;
-      if (n.matches?.('input, textarea, select, .scanner, .week-strip, [data-noswipe]')) return true;
+      if (n.matches?.('input, textarea, select, .scanner, [data-noswipe]')) return true;
     }
     return false;
   };
   document.addEventListener('touchstart', e => {
     tracking = false;
-    if (e.touches.length !== 1 || $('#modal').open || !DAY_PAGES[route()] || !$('#main').contains(e.target) || scrollsSideways(e.target)) return;
+    if (e.touches.length !== 1 || $('#modal').open || !SWIPE_PAGES.includes(route()) || !$('#main').contains(e.target) || scrollsSideways(e.target)) return;
     const t = e.touches[0];
     sx = t.clientX; sy = t.clientY; st = Date.now(); tracking = true;
   }, { passive: true });
@@ -64,9 +66,11 @@ function weekStrip(page) {
     tracking = false;
     const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
     if (Date.now() - st > 700 || Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
-    const page = route(), k = DAY_PAGES[page].get();
-    if (dx < 0) { if (k < dkey()) goDay(page, dkey(addDays(parseKey(k), 1)), 'next'); else toast('That’s today — the future isn’t written yet 🙂'); }
-    else goDay(page, dkey(addDays(parseKey(k), -1)), 'prev');
+    const to = SWIPE_PAGES[SWIPE_PAGES.indexOf(route()) + (dx < 0 ? 1 : -1)];
+    if (!to) return;
+    pageAnim = dx < 0 ? 'next' : 'prev';
+    navigator.vibrate?.(8);
+    location.hash = '#' + to;
   }, { passive: true });
 })();
 
@@ -331,12 +335,22 @@ const PAGE_BADGES = {
   insights: ['chart', '#ffd23d', '#ff8a3d'], areas: ['compass', '#5effc4', '#a3ff5e'], settings: ['settings', '#8a8fb0', '#c4c8e0'],
   coach: ['sparkles', '#b18cff', '#3dd9ff'], report: ['sparkles', '#ffb341', '#ff5c7a'], food: ['utensils', '#ff6b3d', '#ffb341'],
 };
-let decoLast = null, coachFrom = 'today';
+
+/* ---------- More: every other page, as its own page in the menu ---------- */
+const MORE_PAGES = [
+  ['Track', [['habits', 'Habits'], ['goals', 'Goals'], ['activity', 'Sleep & activity'], ['photos', 'Physique'], ['journal', 'Journal']]],
+  ['Reflect', [['review', 'Weekly review'], ['insights', 'Insights'], ['areas', 'Life areas'], ['report', 'Monthly report']]],
+  ['App', [['settings', 'Settings']]],
+];
+views.more = () => `<div class="page-head"><div><h1>More</h1></div></div>
+  ${MORE_PAGES.map(([title, pages]) => `<div class="more-sec">${title}</div><div class="more-grid">
+    ${pages.map(([r, label]) => { const b = PAGE_BADGES[r]; return `<a class="more-tile" href="#${r}"><span class="pg-badge" style="--g1:${b[1]};--g2:${b[2]}">${icon(b[0])}</span><b>${label}</b></a>`; }).join('')}
+  </div>`).join('')}`;
+$('#more-btn').addEventListener('click', () => { location.hash = '#more'; });
+
 function decoratePage(r, main) {
   nativeDecorate(r, main);
-  if (r === 'coach' && decoLast !== 'coach') coachJump = true;
   if (r !== 'coach') document.body.classList.remove('no-nav');
-  decoLast = r;
   const b = PAGE_BADGES[r], h1 = main.querySelector('.page-head h1');
   if (!b || !h1 || h1.querySelector('.pg-badge')) return;
   h1.insertAdjacentHTML('afterbegin', `<span class="pg-badge" style="--g1:${b[1]};--g2:${b[2]}">${icon(b[0])}</span>`);
@@ -344,8 +358,8 @@ function decoratePage(r, main) {
 
 ICONS.send = '<path d="M12 19V5M5 12l7-7 7 7"/>';
 
-/* While typing in the coach chat (keyboard open), hide the bottom menu; it comes back when the keyboard closes.
-   The keyboard is "open" when the chat box has focus and the visible screen got noticeably shorter. */
+/* While typing (keyboard open), hide the bottom menu; it comes back when the keyboard closes.
+   The keyboard is "open" when a text box has focus and the visible screen got noticeably shorter. */
 (() => {
   const vv = window.visualViewport;
   let fullH = vv ? vv.height : innerHeight, orient = screen.orientation?.type;
@@ -354,9 +368,10 @@ ICONS.send = '<path d="M12 19V5M5 12l7-7 7 7"/>';
       if (screen.orientation?.type !== orient) { orient = screen.orientation?.type; fullH = vv.height; }
       fullH = Math.max(fullH, vv.height);
     }
-    const typing = document.activeElement?.id === 'coach-input';
-    const kbOpen = !vv || !matchMedia('(pointer: coarse)').matches ? typing : typing && vv.height < fullH - 120;
-    document.body.classList.toggle('no-nav', kbOpen);
+    const el = document.activeElement, touch = vv && matchMedia('(pointer: coarse)').matches;
+    const typing = el?.id === 'coach-input' || (touch && !!el?.matches('input, textarea'));
+    document.body.classList.toggle('no-nav', touch ? typing && vv.height < fullH - 120 : typing);
+    chatFollow();
   };
   document.addEventListener('focusin', update);
   document.addEventListener('focusout', () => setTimeout(update, 250)); // short pause: a tap on Send finishes before anything moves

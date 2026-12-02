@@ -521,6 +521,9 @@ async function startScan() {
   const token = c.scanId = uid(); // a newer Scan/Cancel makes this run stop quietly
   const live = () => addCtx === c && c.scan && c.scanId === token;
   c.scan = true; c.sel = null; c.torchOn = false;
+  // The camera is asked for first; everything else (the readers) waits until its picture is on screen.
+  const camera = navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+  camera.catch(() => {}); // handled below
   renderAdd();
   const info = { native: null, backup: 'loading', frames: 0, err: '' };
   const showInfo = () => {
@@ -528,22 +531,19 @@ async function startScan() {
     if (el) el.textContent = `${SCAN_BUILD} · built-in: ${info.native ?? '…'} · backup: ${info.backup} · ${info.size || 'no camera yet'} · ${info.frames} frames${info.err ? ' · ' + info.err : ''}`;
   };
   showInfo();
-  let backup = null;
-  getBackupDetector().then(d => { backup = d; info.backup = 'ready'; }).catch(e => { info.backup = 'failed (' + (e.message || e.name) + ')'; });
+  let backup = null, native = null;
   let stream = null;
   try {
-    const [native, s] = await Promise.all([
-      getNativeDetector(),
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }),
-    ]);
-    stream = s;
-    info.native = native ? 'yes' : 'no';
+    stream = await camera;
     if (!live()) { stream.getTracks().forEach(t => t.stop()); return; }
     c.stream = stream;
     const v = $('#fa-video');
     v.srcObject = stream;
+    v.addEventListener('playing', () => v.closest('.scanner')?.classList.add('on'), { once: true });
     await v.play().catch(() => {});
     if (!live()) return;
+    getNativeDetector().then(d => { native = d; info.native = d ? 'yes' : 'no'; });
+    getBackupDetector().then(d => { backup = d; info.backup = 'ready'; }).catch(e => { info.backup = 'failed (' + (e.message || e.name) + ')'; });
     const track = stream.getVideoTracks()[0];
     const caps = track.getCapabilities?.() || {};
     if (caps.torch) $('#fa-torch').hidden = false;
@@ -761,7 +761,9 @@ function amountStep() {
     <div class="calc" id="fa-calc">${calcHtml(m)}</div>
     <div class="row"><button type="button" class="btn primary" data-fa="add">Add to diary</button></div>`;
 }
-const scannerHtml = () => `<div class="scanner"><video id="fa-video" playsinline muted autoplay></video><div class="scan-frame"></div></div>
+// Without its own (empty) poster, Android shows a grey crossed-out camera until the first picture arrives.
+const NO_POSTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+const scannerHtml = () => `<div class="scanner"><video id="fa-video" playsinline muted autoplay poster="${NO_POSTER}"></video><div class="scan-frame"></div><div class="scan-wait no-tr">${L2('Starting camera…', 'Spouštím kameru…')}</div></div>
   <p class="small muted" id="fa-scan-hint" style="margin:0;text-align:center">Point the camera at the barcode. It scans automatically.</p>
   <form class="row scan-type" id="fa-code-form" autocomplete="off"><input id="fa-code" inputmode="numeric" pattern="[0-9]*" placeholder="Or type the barcode number" maxlength="14"><button class="btn">Find</button></form>
   <div class="row" style="justify-content:center">
