@@ -1054,7 +1054,7 @@ views.food = () => {
     <button class="btn primary" data-action="food-label">${icon('label')} Label</button>
   </div>
 
-  ${macroRingsCard(k)}
+  ${macroCard(k)}
 
   <div style="margin-top:16px">${waterCard(k)}</div>
 

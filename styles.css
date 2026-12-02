@@ -877,24 +877,21 @@ a { text-decoration: none; }
 .toast-btn { border: 0; background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 700; padding: 6px 14px; border-radius: 99px; cursor: pointer; }
 
 /* Macro rings */
-.food-rings { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; align-items: center; }
-.food-rings-act { grid-column: 1 / -1; gap: 8px; }
-.mrings-small { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.mring { display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center; min-width: 0; }
-.mring-svg { position: relative; width: 74px; height: 74px; }
-.mring.lg .mring-svg { width: 126px; height: 126px; }
-.mring svg { width: 100%; height: 100%; }
-.mring .ring-bg { fill: none; stroke: rgba(255, 255, 255, .07); }
-.mring .ring-fg { fill: none; stroke-linecap: round; transition: stroke-dashoffset .8s cubic-bezier(.2, .8, .2, 1); }
-.mring-c { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05; }
-.mring-c b { font-size: 1rem; }
-.mring.lg .mring-c b { font-size: 1.7rem; letter-spacing: -.02em; }
-.mring-c small { font-size: .6rem; color: var(--muted); }
-.mring.lg .mring-c small { font-size: .74rem; }
-.mring.over .mring-c b { color: var(--bad); }
-.mring-l { font-size: .78rem; font-weight: 600; }
-.mring-s { font-size: .68rem; }
-@media (max-width: 380px) { .mring.lg .mring-svg { width: 108px; height: 108px; } .mring-svg { width: 64px; height: 64px; } }
+.macro-card { display: flex; flex-direction: column; gap: 18px; }
+.mline { display: flex; flex-direction: column; min-width: 0; gap: 4px; }
+.mline-l { font-size: .78rem; color: var(--muted); }
+.mline-v { line-height: 1.15; }
+.mline-v b { font-size: 1.15rem; letter-spacing: -.01em; }
+.mline-v small { font-size: .74rem; color: var(--muted); white-space: nowrap; }
+.mline.big .mline-v b { font-size: 2.3rem; letter-spacing: -.03em; }
+.mline.big .mline-v small { font-size: .95rem; }
+.mline.over .mline-v b { color: var(--bad); }
+.mline-bar { height: 5px; margin-top: 4px; border-radius: 3px; overflow: hidden; background: rgba(255, 255, 255, .08); }
+.mline.big .mline-bar { height: 7px; border-radius: 4px; }
+.mline-bar i { display: block; height: 100%; border-radius: inherit; background: var(--c); }
+.mline.over .mline-bar i { background: var(--bad); }
+.mline-s { font-size: .72rem; color: var(--muted); }
+.mline-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 
 /* For you carousel */
 .foryou { padding-bottom: 12px; }
@@ -970,7 +967,7 @@ a { text-decoration: none; }
 @media (prefers-reduced-motion: reduce) { .mm-bar span { animation: none; } }
 
 /* Diets */
-.food-rings > .diet-bar { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; }
+.macro-card > .diet-bar { display: flex; flex-direction: column; gap: 8px; }
 .diet-chip { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 99px; border: 1px solid rgba(163, 255, 94, .3); background: var(--accent-soft); color: var(--text); font: inherit; font-size: .88rem; cursor: pointer; }
 .diet-chip b { color: var(--accent); }
 .diet-ideas { display: flex; flex-direction: column; gap: 6px; }

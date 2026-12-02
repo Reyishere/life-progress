@@ -1,5 +1,5 @@
 'use strict';
-/* Mobile UI layer: week strip, swipe between the main pages, the More page, the add-food sheet, macro rings, the
+/* Mobile UI layer: week strip, swipe between the main pages, the More page, the add-food sheet, the macro card, the
    "For you" carousel, loading skeletons, empty states, swipe-down to close pop-ups, Settings. */
 
 /* ---------- Days: week strip; swiping between pages ---------- */
@@ -198,36 +198,28 @@ $('#modal').addEventListener('click', e => {
 });
 $('#modal').addEventListener('close', () => { if (!$('#modal').open) { sheetDate = null; coolCamera(); } }); // (ignore if reopened meanwhile)
 
-/* ---------- Macro rings (Food) ---------- */
-function macroRing({ eaten, target, unit, label, grad, size = 'sm' }) {
-  const big = size === 'lg', r = big ? 52 : 30, sw = big ? 11 : 7, box = (r + sw) * 2;
-  const c = 2 * Math.PI * r, p = target ? Math.min(1, eaten / target) : 0, over = target && eaten > target;
-  const id = 'mr-' + label.toLowerCase().replace(/\W/g, '');
-  const left = target ? Math.round(target - eaten) : null;
-  const main = target == null ? (unit === 'kcal' ? fmtKcal(eaten) : r1(eaten)) : unit === 'kcal' ? fmtKcal(Math.abs(left)) : Math.abs(left);
-  const sub = target == null ? (unit === 'kcal' ? 'kcal eaten' : 'g eaten') : over ? `${unit} over` : `${unit} left`;
-  return `<div class="mring ${big ? 'lg' : ''} ${over ? 'over' : ''}">
-    <div class="mring-svg">
-      <svg viewBox="0 0 ${box} ${box}" aria-hidden="true">
-        <defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${over ? '#ff5c7a' : grad[0]}"/><stop offset="1" stop-color="${over ? '#ff8a3d' : grad[1]}"/></linearGradient></defs>
-        <circle cx="${box / 2}" cy="${box / 2}" r="${r}" class="ring-bg" style="stroke-width:${sw}"/>
-        <circle cx="${box / 2}" cy="${box / 2}" r="${r}" class="ring-fg" stroke="url(#${id})" style="stroke-width:${sw};--c:${c.toFixed(1)}"
-          stroke-dasharray="${c.toFixed(1)} ${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - p)).toFixed(1)}" transform="rotate(-90 ${box / 2} ${box / 2})"/>
-      </svg>
-      <span class="mring-c"><b class="num">${main}</b><small>${sub}</small></span>
-    </div>
-    <span class="mring-l">${label}</span>
-    ${target != null ? `<span class="mring-s small muted num">${unit === 'kcal' ? fmtKcal(eaten) : r1(eaten)} / ${unit === 'kcal' ? fmtKcal(target) : target}</span>` : ''}
+/* ---------- Calories and macros (Food): numbers with thin bars ---------- */
+// With a target: what is left (or over); without one: what was eaten.
+function macroLine({ eaten, target, unit, label, color, big = false }) {
+  const f = v => (unit === 'kcal' ? fmtKcal(v) : r1(v));
+  const over = target != null && eaten > target;
+  const value = target == null ? f(eaten) : f(Math.abs(Math.round(target - eaten)));
+  const note = target == null ? `${unit} eaten` : over ? `${unit} over` : `${unit} left`;
+  const pct = target ? Math.min(100, eaten / target * 100) : 0;
+  return `<div class="mline ${big ? 'big' : ''} ${over ? 'over' : ''}" style="--c:${color}">
+    <span class="mline-l">${label}</span>
+    <span class="mline-v"><b class="num">${value}</b> <small>${note}</small></span>
+    ${target != null ? `<span class="mline-bar"><i style="width:${pct.toFixed(1)}%"></i></span><span class="mline-s num">${f(eaten)} / ${f(target)}</span>` : ''}
   </div>`;
 }
-const MACRO_GRADS = { protein: ['#a3ff5e', '#5effc4'], carbs: ['#3dd9ff', '#7b61ff'], fat: ['#ffd23d', '#ff9f43'] };
-function macroRingsCard(k) {
+const MACRO_COLORS = { protein: '#a3ff5e', carbs: '#3dd9ff', fat: '#ffb341' };
+function macroCard(k) {
   const t = nut().targets, tot = dayTotals(k);
-  return `<div class="card food-rings">
+  return `<div class="card macro-card">
+    ${macroLine({ eaten: tot.kcal, target: t?.kcal ?? null, unit: 'kcal', label: 'Calories', color: '#ff8a3d', big: true })}
+    <div class="mline-row">${MACROS.map(([id, l]) => macroLine({ eaten: tot[id], target: t?.[id] ?? null, unit: 'g', label: l, color: MACRO_COLORS[id] })).join('')}</div>
     ${typeof dietBar === 'function' ? dietBar(k) : ''}
-    ${macroRing({ eaten: tot.kcal, target: t?.kcal ?? null, unit: 'kcal', label: 'Calories', grad: ['#ff6b3d', '#ffb341'], size: 'lg' })}
-    <div class="mrings-small">${MACROS.map(([id, l]) => macroRing({ eaten: tot[id], target: t?.[id] ?? null, unit: 'g', label: l, grad: MACRO_GRADS[id] })).join('')}</div>
-    <div class="row food-rings-act">
+    <div class="row" style="gap:8px">
       ${t ? `<button class="btn sm" data-action="food-targets">🎯 Recalculate</button><button class="btn sm ghost" data-action="food-targets-manual">Edit targets</button>`
         : `<button class="btn sm primary" data-action="food-targets">🎯 Set your daily targets</button>`}
     </div>
