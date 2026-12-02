@@ -1147,5 +1147,6 @@ html, body { overflow-x: clip; }
 /* Keyboard open in the coach chat: no bottom menu, the message bar sits right above the keyboard */
 @media (max-width: 760px) {
   body.no-nav .nav { display: none; }
+  body.no-nav main { padding-bottom: 8px; } /* drop the space kept for the menu; it comes back with the menu */
   body.no-nav .chat-bar { bottom: 8px; }
 }
