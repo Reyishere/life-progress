@@ -333,6 +333,7 @@ const PAGE_BADGES = {
 };
 let decoLast = null, coachFrom = 'today';
 function decoratePage(r, main) {
+  nativeDecorate(r, main);
   if (r === 'coach' && decoLast !== 'coach') coachJump = true;
   if (r !== 'coach') document.body.classList.remove('no-nav');
   decoLast = r;

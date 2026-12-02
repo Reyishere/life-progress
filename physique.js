@@ -201,11 +201,7 @@ async function exportPhotos() {
     if (rec) out.push({ ...p, full: await blobToB64(rec.full), thumb: await blobToB64(rec.thumb) });
   }
   const blob = new Blob([JSON.stringify({ app: 'life-progress-photos', exported: new Date().toISOString(), photos: out })], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `life-progress-photos-${dkey()}.json`;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  if (await downloadBlob(blob, `life-progress-photos-${dkey()}.json`) === false) return;
   state.meta.lastPhotoBackup = dkey(); save();
 }
 async function importPhotos(file) {

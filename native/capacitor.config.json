@@ -1,0 +1,16 @@
+{
+  "appId": "io.github.reyishere.lifeprogress",
+  "appName": "Life Progress",
+  "webDir": "www",
+  "backgroundColor": "#07080d",
+  "android": { "backgroundColor": "#07080d" },
+  "plugins": {
+    "LiveUpdate": {
+      "autoUpdateStrategy": "none",
+      "autoDeleteBundles": false,
+      "autoBlockRolledBackBundles": true,
+      "readyTimeout": 30000
+    },
+    "SystemBars": { "style": "DARK" }
+  }
+}

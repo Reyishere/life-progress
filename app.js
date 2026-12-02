@@ -134,7 +134,8 @@ function backupFile() {
   const blob = new Blob([JSON.stringify({ app: 'life-progress', exported: new Date().toISOString(), ...data }, null, 2)], { type: 'application/json' });
   return { blob, name: `life-progress-backup-${dkey()}.json` };
 }
-function downloadBlob(blob, name) {
+function downloadBlob(blob, name) { // in the Android app: a promise, false when not saved
+  if (NATIVE) return nativeSave(blob, name);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;
@@ -142,6 +143,7 @@ function downloadBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 function canShareFiles() {
+  if (NATIVE) return true;
   try { return !!navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.json', { type: 'application/json' })] }); } catch { return false; }
 }
 function markBackedUp() { state.meta.lastBackup = dkey(); commit(); toast('Backup saved ✓'); }
@@ -1110,7 +1112,8 @@ views.settings = () => {
 };
 views.settings.after = () => {
   const ps = $('#persist-status');
-  if (navigator.storage?.persisted) {
+  if (NATIVE) ps.textContent = L2('Saved inside the app. It stays there until you uninstall the app or clear its data.', 'Uloženo v aplikaci. Zůstane tam, dokud aplikaci neodinstaluješ nebo nesmažeš její data.');
+  else if (navigator.storage?.persisted) {
     navigator.storage.persisted().then(p => {
       ps.innerHTML = p ? '✅ <b>Protected.</b> Android won’t delete this app’s data to free up space.'
         : '⚠ Not protected yet. Install the app to your home screen (Chrome usually protects installed apps automatically).';
@@ -1265,17 +1268,18 @@ const actions = {
   'del-review': () => { if (confirm('Delete this weekly review?')) { delete state.reviews[reviewWeek]; commit(); } },
   'add-area': () => areaForm(),
   'edit-area': d => areaForm(state.areas.find(a => a.id === d.id)),
-  'export': () => {
+  'export': async () => {
     const { blob, name } = backupFile();
-    downloadBlob(blob, name);
-    markBackedUp();
+    if (await downloadBlob(blob, name) === false) return;
+    if (NATIVE) { state.meta.lastBackup = dkey(); commit(); } else markBackedUp(); // the app's own message says where it went
   },
   'export-share': async () => {
     const { blob, name } = backupFile();
     try {
-      await navigator.share({ files: [new File([blob], name, { type: 'application/json' })], title: 'Life Progress backup' });
+      if (NATIVE) await nativeShare(blob, name);
+      else await navigator.share({ files: [new File([blob], name, { type: 'application/json' })], title: 'Life Progress backup' });
       markBackedUp();
-    } catch (e) { if (e.name !== 'AbortError') { downloadBlob(blob, name); markBackedUp(); } }
+    } catch (e) { if (e.name !== 'AbortError' && !/cancel/i.test(e.message) && await downloadBlob(blob, name) !== false) markBackedUp(); }
   },
   'reset': () => {
     if (confirm('Delete ALL your data? This cannot be undone. Consider exporting a backup first.')) {
@@ -1343,6 +1347,6 @@ window.addEventListener('storage', e => { if (e.key === STORE && !$('#modal').op
 document.addEventListener('DOMContentLoaded', render);
 
 // Offline support / installable app (only works when served over http(s), not from a file).
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+if (!NATIVE && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW registration failed', e)));
 }

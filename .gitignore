@@ -6,3 +6,11 @@ life-progress-backup-*.json
 
 # Design previews (local only)
 design/
+
+# Android app: generated files; the signing key is kept outside this folder and must never be published
+native/node_modules/
+native/www/
+*.jks
+*.keystore
+keystore.properties
+*.apk

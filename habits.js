@@ -222,7 +222,7 @@ function gcalLink({ title, details, time, days }) {
   const f = x => `${x.getFullYear()}${pad(x.getMonth() + 1)}${pad(x.getDate())}T${pad(x.getHours())}${pad(x.getMinutes())}00`;
   const BY = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
   const recur = days?.length && days.length < 7 ? `RRULE:FREQ=WEEKLY;BYDAY=${days.map(i => BY[i]).join(',')}` : 'RRULE:FREQ=DAILY';
-  const appUrl = location.origin + location.pathname;
+  const appUrl = NATIVE ? PAGES_URL : location.origin + location.pathname;
   const p = new URLSearchParams({
     action: 'TEMPLATE', text: title, dates: `${f(start)}/${f(end)}`, recur,
     ctz: Intl.DateTimeFormat().resolvedOptions().timeZone,

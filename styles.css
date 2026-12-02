@@ -691,7 +691,7 @@ input[type=range] { background: transparent; border: 0; }
 .nav a.active, .nav-more-btn.active { color: var(--accent); background: var(--accent-soft); }
 .brand .logo { color: var(--accent); text-shadow: 0 0 12px rgba(163, 255, 94, .6); }
 @media (max-width: 760px) {
-  .nav { left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); border: 1px solid var(--border); border-radius: 26px; padding: 6px; background: rgba(16, 18, 28, .82); box-shadow: 0 12px 40px -10px rgba(0, 0, 0, .7); }
+  .nav { width: auto; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); border: 1px solid var(--border); border-radius: 26px; padding: 6px; background: rgba(16, 18, 28, .82); box-shadow: 0 12px 40px -10px rgba(0, 0, 0, .7); }
   .nav a.active, .nav-more-btn.active { background: none; }
   .nav a.active .ico, .nav-more-btn.active .ico { background: var(--accent-soft); color: var(--accent); filter: drop-shadow(0 0 6px rgba(163, 255, 94, .5)); }
   .nav-more { background: rgba(16, 18, 28, .96); backdrop-filter: blur(16px); border-radius: 22px; bottom: calc(84px + env(safe-area-inset-bottom)); }
@@ -1172,3 +1172,7 @@ html, body { overflow-x: clip; }
 .mi-chip { padding: 4px 10px; border-radius: 99px; font-size: .78rem; background: rgba(61, 217, 255, .1); border: 1px solid rgba(61, 217, 255, .25); }
 .mi-chip.limit { background: rgba(255, 179, 65, .1); border-color: rgba(255, 179, 65, .28); }
 .mi-food > summary { color: var(--text); padding: 0; margin: 0; font-size: 1rem; }
+
+/* Android app */
+.app-update { width: 100%; justify-content: center; margin-bottom: 14px; }
+.app-ver { margin-top: 18px; text-align: center; }
