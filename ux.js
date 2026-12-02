@@ -358,6 +358,6 @@ ICONS.send = '<path d="M12 19V5M5 12l7-7 7 7"/>';
     document.body.classList.toggle('no-nav', kbOpen);
   };
   document.addEventListener('focusin', update);
-  document.addEventListener('focusout', () => setTimeout(update, 0));
+  document.addEventListener('focusout', () => setTimeout(update, 250)); // short pause: a tap on Send finishes before anything moves
   vv?.addEventListener('resize', update);
 })();

@@ -551,6 +551,9 @@ views.coach.after = () => {
   form.addEventListener('submit', e => { e.preventDefault(); const t = input.value; if (!t.trim()) return; input.value = ''; coachDraft = ''; grow(); sendToCoach(t); });
   input.addEventListener('input', () => { coachDraft = input.value; grow(); });
   grow();
+  // Tapping Send/Stop must not take focus from the text box: otherwise the keyboard starts closing, the
+  // menu comes back, the bar jumps up and the tap misses the button.
+  form.querySelectorAll('.send-btn').forEach(b => ['pointerdown', 'mousedown'].forEach(ev => b.addEventListener(ev, e => e.preventDefault())));
   // Enter sends only with a real keyboard; on phones Enter makes a new line and you tap Send.
   // Never send mid-composition (Czech diacritics, Gboard word suggestions).
   const hardKeyboard = matchMedia('(pointer: fine)').matches;
