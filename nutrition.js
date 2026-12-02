@@ -1057,6 +1057,7 @@ views.food = () => {
     </div>
 
     <div class="stack">
+      ${microCard(k)}
       <details class="card fold" ${isWide() ? 'open' : ''}>
         <summary><h2>Last 7 days</h2><span class="small muted">kcal${t ? ` · target ${fmtKcal(t.kcal)}` : ''}</span><span class="spacer"></span>${icon('right', 'chev')}</summary><div class="fold-body">
         ${columnChart(days7.map(d => { const v = dayTotals(d).kcal; return { name: parseKey(d).toLocaleDateString(undefined, { weekday: 'narrow' }), value: v || null, label: true, title: `${fmtDate(d, { weekday: 'short', month: 'short', day: 'numeric' })}: ${fmtKcal(v)} kcal` }; }),
