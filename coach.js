@@ -270,7 +270,7 @@ async function sendToCoach(text) {
   c.messages.push({ role: 'user', content: text, date: dkey() });
   coachPending = { text: '' };
   coachError = '';
-  coachJump = true; save(); render();
+  coachJump = true; coachFollow = true; save(); render();
   let raf = 0;
   try {
     const msg = await callClaude({
@@ -286,7 +286,7 @@ async function sendToCoach(text) {
         if (!raf) raf = setTimeout(() => {
           raf = 0;
           const el = $('#coach-pending');
-          if (el && coachPending) el.innerHTML = renderMd(coachPending.text) || '<span class="typing-dots"><i></i><i></i><i></i></span>'; // no auto-scroll: read at your own pace
+          if (el && coachPending) { el.innerHTML = renderMd(coachPending.text) || '<span class="typing-dots"><i></i><i></i><i></i></span>'; if (coachFollow) scrollChat(); }
         }, 50);
       },
     });
@@ -308,6 +308,22 @@ async function sendToCoach(text) {
   commit();
 }
 let coachJump = true; // scroll to the newest message once (opening the chat, sending)
+// Follow the reply as it's written — until you scroll yourself. Scroll back to the end to follow again.
+let coachFollow = false;
+(() => {
+  const nearEnd = () => window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 60;
+  let endAtLastMove = false;
+  const userScrolled = () => {
+    if (!coachPending || !$('#chat')) return;
+    coachFollow = false;
+    endAtLastMove = nearEnd(); // where the user left the page (the reply keeps growing after that)
+    clearTimeout(userScrolled.t);
+    userScrolled.t = setTimeout(() => { if (coachPending && endAtLastMove) { coachFollow = true; scrollChat(); } }, 350); // back at the end: follow again
+  };
+  window.addEventListener('touchmove', userScrolled, { passive: true });
+  window.addEventListener('wheel', userScrolled, { passive: true });
+  window.addEventListener('keydown', e => { if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key) && e.target === document.body) userScrolled(); });
+})();
 function scrollChat() { if ($('#chat')) window.scrollTo(0, document.documentElement.scrollHeight); }
 
 function coachSettings() {
@@ -561,7 +577,7 @@ views.coach.after = () => {
     if (e.isComposing || e.keyCode === 229) return;
     if (hardKeyboard && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
   });
-  if (coachJump) { coachJump = false; setTimeout(scrollChat, 0); } // after render() restores the old scroll position
+  if (coachJump || (coachFollow && !coachPending)) { coachJump = false; if (!coachPending) coachFollow = false; setTimeout(scrollChat, 0); } // (also lands on the end of a reply you were following) // after render() restores the old scroll position
   if (!coachPending) autoFocus(input); // on phones the keyboard opens only when you tap the box
 };
 
