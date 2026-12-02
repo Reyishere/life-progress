@@ -333,9 +333,8 @@ const PAGE_BADGES = {
 };
 let decoLast = null, coachFrom = 'today';
 function decoratePage(r, main) {
-  // The coach chat is full-screen on phones: no bottom menu (a back button takes you out).
-  document.body.classList.toggle('no-nav', r === 'coach');
-  if (r === 'coach' && decoLast !== 'coach') { coachJump = true; if (decoLast) coachFrom = decoLast; }
+  if (r === 'coach' && decoLast !== 'coach') coachJump = true;
+  if (r !== 'coach') document.body.classList.remove('no-nav');
   decoLast = r;
   const b = PAGE_BADGES[r], h1 = main.querySelector('.page-head h1');
   if (!b || !h1 || h1.querySelector('.pg-badge')) return;
@@ -344,4 +343,21 @@ function decoratePage(r, main) {
 
 ICONS.send = '<path d="M12 19V5M5 12l7-7 7 7"/>';
 
-Object.assign(actions, { 'coach-back': () => { location.hash = '#' + (coachFrom && coachFrom !== 'coach' ? coachFrom : 'today'); } });
+/* While typing in the coach chat (keyboard open), hide the bottom menu; it comes back when the keyboard closes.
+   The keyboard is "open" when the chat box has focus and the visible screen got noticeably shorter. */
+(() => {
+  const vv = window.visualViewport;
+  let fullH = vv ? vv.height : innerHeight, orient = screen.orientation?.type;
+  const update = () => {
+    if (vv) {
+      if (screen.orientation?.type !== orient) { orient = screen.orientation?.type; fullH = vv.height; }
+      fullH = Math.max(fullH, vv.height);
+    }
+    const typing = document.activeElement?.id === 'coach-input';
+    const kbOpen = !vv || !matchMedia('(pointer: coarse)').matches ? typing : typing && vv.height < fullH - 120;
+    document.body.classList.toggle('no-nav', kbOpen);
+  };
+  document.addEventListener('focusin', update);
+  document.addEventListener('focusout', () => setTimeout(update, 0));
+  vv?.addEventListener('resize', update);
+})();

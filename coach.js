@@ -496,7 +496,7 @@ views.coach = () => {
   const c = coachState();
   const model = currentModel(), sp = spendThisMonth(), cfg = aiCfg();
   const head = `<div class="page-head">
-    <div class="coach-title"><button class="coach-back" data-action="coach-back" aria-label="Back">${icon('left')}</button><div><h1>AI Coach</h1><p>Personal advice based on your goals, habits, moods and reviews.</p></div></div>
+    <div><h1>AI Coach</h1><p>Personal advice based on your goals, habits, moods and reviews.</p></div>
     <div class="row">
       ${c.messages.length ? '<button class="btn sm" data-action="coach-new">＋ New chat</button>' : ''}
       <a class="btn sm" href="#report">📅 Report</a>

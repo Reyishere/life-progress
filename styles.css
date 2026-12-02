@@ -1144,10 +1144,8 @@ html, body { overflow-x: clip; }
 .coach-title { display: flex; align-items: flex-start; gap: 8px; }
 .coach-back { display: none; flex-shrink: 0; width: 36px; height: 36px; margin-top: 2px; border-radius: 50%; border: 1px solid var(--border); background: var(--panel); color: var(--text); place-items: center; cursor: pointer; }
 .coach-back .i { width: 20px; height: 20px; }
+/* Keyboard open in the coach chat: no bottom menu, the message bar sits right above the keyboard */
 @media (max-width: 760px) {
   body.no-nav .nav { display: none; }
-  body.no-nav .coach-back { display: grid; }
-  body.no-nav #main { padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
-  body.no-nav .chat-bar { bottom: calc(10px + env(safe-area-inset-bottom)); }
-  body.no-nav #toast { bottom: calc(80px + env(safe-area-inset-bottom)); }
+  body.no-nav .chat-bar { bottom: 8px; }
 }
