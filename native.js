@@ -3,7 +3,7 @@
    saving and sharing files, the back button. In a browser or the installed web page this file does nothing.
    Loaded first, so that an error in any other file means "this update is broken" and it is undone. */
 
-const APP_BUILD = 46; // content version; native/release.py checks that it equals the number in sw.js
+const APP_BUILD = 47; // content version; native/release.py checks that it equals the number in sw.js
 const PAGES_URL = 'https://reyishere.github.io/life-progress/';
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 const nativeCall = (plugin, method, options = {}) => window.Capacitor.nativePromise(plugin, method, options);
