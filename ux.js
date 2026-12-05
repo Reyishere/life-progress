@@ -215,11 +215,11 @@ function macroCard(k) {
   }).join('');
   const ideas = t ? dietIdeas(k) : '';
   return `<div class="card macro-card">
-    <button type="button" class="mc-tap" data-action="macro-more" aria-expanded="${macroMore}">
+    <button type="button" class="mc-tap" data-action="${t ? 'macro-more' : 'food-targets'}" ${t ? `aria-expanded="${macroMore}"` : ''}>
       <span class="mc-ring ${kOver ? 'over' : ''}">
         <svg viewBox="0 0 140 140" aria-hidden="true"><circle cx="70" cy="70" r="${R}" class="mc-track"/>
           ${kp > 0 ? '' : '<!--'}<circle cx="70" cy="70" r="${R}" class="mc-fill" stroke-dasharray="${(L * kp).toFixed(1)} ${L.toFixed(1)}" transform="rotate(-90 70 70)"/>${kp > 0 ? '' : '-->'}</svg>
-        <span class="mc-c"><b class="num">${fmtKcal(tot.kcal)}</b><small class="num">${t ? `/ ${fmtKcal(t.kcal)} kcal` : 'kcal'}</small></span>
+        <span class="mc-c"><b class="num">${fmtKcal(tot.kcal)}</b><small class="num">${t ? `/ ${fmtKcal(t.kcal)} kcal` : 'kcal · Set a target ›'}</small></span>
       </span>
       <span class="mc-row">${macros}</span>
     </button>

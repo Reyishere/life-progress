@@ -1202,3 +1202,7 @@ html, body { overflow-x: clip; }
 .more-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 16px; border-radius: 20px; border: 1px solid var(--border); background: var(--panel); color: var(--text); text-decoration: none; transition: transform .14s; }
 .more-tile:active { transform: scale(.97); }
 .macro-card > .diet-bar .diet-chip { align-self: center; }
+
+/* A tip that opens the place to set it */
+.link-tip { margin: 0; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
+.link-tip b { color: #a3ff5e; font-weight: 600; white-space: nowrap; }

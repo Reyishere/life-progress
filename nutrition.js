@@ -1241,7 +1241,7 @@ function foodDashCard() {
       <div style="flex:1;min-width:0">${progressRow('💧 Water', waterTotal(k), waterGoal(), 'ml')}</div>
       <button class="btn sm" data-action="dash-water" title="Add a glass of water">+250 ml</button></div>`;
   if (!t && !Object.keys(n.log).length) return `<div class="card"><div class="card-head"><h2>Food & drinks today</h2><a href="#food" class="small">Open</a></div>
-    <div class="empty" style="padding:8px 12px">Track calories and macros.<br><a class="btn sm" href="#food" style="margin-top:8px;display:inline-block;text-decoration:none">Set up food tracking</a></div>${water}</div>`;
+    <div class="empty" style="padding:8px 12px">Track calories and macros.<br><button type="button" class="btn sm" data-action="food-targets" style="margin-top:8px">🎯 Set your daily targets</button></div>${water}</div>`;
   return `<div class="card"><div class="card-head"><h2>Food & drinks today</h2><a href="#food" class="small">Log food</a></div>
     <div class="macros">${progressRow('Calories', tot.kcal, t?.kcal, 'kcal')}${MACROS.map(([id, l]) => progressRow(l, tot[id], t?.[id], 'g')).join('')}</div>${water}</div>`;
 }

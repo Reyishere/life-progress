@@ -203,7 +203,7 @@ function dietSheetHtml() {
       ${isCur ? `<span class="chip">✓ ${L2('Your current diet', 'Tvoje aktuální strava')}</span>` : `<button type="button" class="btn primary" data-diet="use" data-id="${d.id}">${L2(`Use ${dName(d)}`, `Zvolit: ${dName(d)}`)}</button>`}
       <button type="button" class="btn" data-diet="coach" data-id="${d.id}">✦ ${L2('Meal ideas from the coach', 'Nápady na jídla od kouče')}</button>
     </div>
-    ${!nut().targets ? `<p class="small muted" style="margin:0">${L2('Tip: set your daily calorie target first, then the diet fills in exact grams for you.', 'Tip: nejdřív si nastav denní cíl kalorií, dieta pak doplní přesné gramy.')}</p>` : ''}
+    ${!nut().targets ? `<button type="button" class="link-tip small" data-diet="targets">${L2('Tip: set your daily calorie target first, then the diet fills in exact grams for you.', 'Tip: nejdřív si nastav denní cíl kalorií, dieta pak doplní přesné gramy.')} <b>${L2('Set it ›', 'Nastavit ›')}</b></button>` : ''}
   </div>`;
 }
 $('#modal').addEventListener('click', e => {
@@ -211,6 +211,7 @@ $('#modal').addEventListener('click', e => {
   if (!el || !$('#modal').dataset.diet) return;
   const a = el.dataset.diet;
   if (a === 'close') { $('#modal').close(); return; }
+  if (a === 'targets') { targetsForm(); return; }
   if (a === 'back') { openDiets(null); return; }
   if (a === 'view') { openDiets(el.dataset.id); return; }
   if (a === 'use') {
