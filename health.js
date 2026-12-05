@@ -183,11 +183,9 @@ const HC_APPS = { 'com.sec.android.app.shealth': 'Samsung Health', 'com.google.a
 const hcAppName = id => HC_APPS[id] || id.split('.').slice(-2).join('.');
 function hcTodayHtml(t) {
   const src = Object.entries(t.src || {}).sort((a, b) => b[1] - a[1]);
-  const used = Math.max(t.total || 0, ...src.map(x => x[1]), 0);
-  return `<div class="hc-steps small"><b>${L2('Steps today, as Health Connect has them', 'Kroky dnes, jak je má Health Connect')}</b>
+  return `<div class="hc-steps small"><b>${L2('Steps today', 'Kroky dnes')}</b>
     ${src.map(([id, v]) => `<span class="row" style="gap:8px"><span>${esc(hcAppName(id))}</span><span class="spacer"></span><b class="num">${Math.round(v).toLocaleString()}</b></span>`).join('') || `<span class="muted">${L2('No step records yet today.', 'Dnes zatím žádné záznamy kroků.')}</span>`}
-    ${t.total ? `<span class="row muted" style="gap:8px"><span>${L2('Health Connect total', 'Součet Health Connect')}</span><span class="spacer"></span><span class="num">${t.total.toLocaleString()}</span></span>` : ''}
-    <span class="muted">${L2(`Used here: ${used.toLocaleString()}. Samsung Health passes new steps on every so often, so open Samsung Health, then Sync now, to get the latest.`, `Použito tady: ${used.toLocaleString()}. Samsung Health předává nové kroky jen občas: otevři Samsung Health a pak dej Synchronizovat.`)}</span></div>`;
+    <span class="muted">${L2(`Samsung Health passes new steps on every so often, so open Samsung Health, then Sync now, to get the latest.`, `Samsung Health předává nové kroky jen občas: otevři Samsung Health a pak dej Synchronizovat.`)}</span></div>`;
 }
 const hcSub = () => {
   if (!NATIVE) return L2('Only in the Android app', 'Jen v aplikaci pro Android');
