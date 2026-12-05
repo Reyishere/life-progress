@@ -198,33 +198,38 @@ $('#modal').addEventListener('click', e => {
 });
 $('#modal').addEventListener('close', () => { if (!$('#modal').open) { sheetDate = null; coolCamera(); } }); // (ignore if reopened meanwhile)
 
-/* ---------- Calories and macros (Food): numbers with thin bars ---------- */
-// With a target: what is left (or over); without one: what was eaten.
-function macroLine({ eaten, target, unit, label, color, big = false }) {
-  const f = v => (unit === 'kcal' ? fmtKcal(v) : r1(v));
-  const over = target != null && eaten > target;
-  const value = target == null ? f(eaten) : f(Math.abs(Math.round(target - eaten)));
-  const note = target == null ? `${unit} eaten` : over ? `${unit} over` : `${unit} left`;
-  const pct = target ? Math.min(100, eaten / target * 100) : 0;
-  return `<div class="mline ${big ? 'big' : ''} ${over ? 'over' : ''}" style="--c:${color}">
-    <span class="mline-l">${label}</span>
-    <span class="mline-v"><b class="num">${value}</b> <small>${note}</small></span>
-    ${target != null ? `<span class="mline-bar"><i style="width:${pct.toFixed(1)}%"></i></span><span class="mline-s num">${f(eaten)} / ${f(target)}</span>` : ''}
+/* ---------- Calories and macros (Food): one ring for calories, thin bars for the macros ---------- */
+// Shows eaten / target. Tapping it opens the food ideas and the target buttons.
+let macroMore = false;
+function macroCard(k) {
+  const t = nut().targets, tot = dayTotals(k);
+  const kOver = t && tot.kcal > t.kcal, kp = t ? Math.min(1, tot.kcal / t.kcal) : 0;
+  const R = 62, L = 2 * Math.PI * R;
+  const macros = MACROS.map(([id, l]) => {
+    const e = tot[id], g = t?.[id], over = g != null && e > g;
+    return `<div class="mc-m ${over ? 'over' : ''}" style="--c:${MACRO_COLORS[id]}">
+      <span class="mc-ml">${l}</span>
+      <span class="mc-mv num"><b>${r1(e)}</b>${g != null ? `<small> / ${g} g</small>` : '<small> g</small>'}</span>
+      ${g != null ? `<span class="mc-bar"><i style="width:${Math.min(100, e / g * 100).toFixed(1)}%"></i></span>` : ''}
+    </div>`;
+  }).join('');
+  const ideas = t ? dietIdeas(k) : '';
+  return `<div class="card macro-card">
+    <button type="button" class="mc-tap" data-action="macro-more" aria-expanded="${macroMore}">
+      <span class="mc-ring ${kOver ? 'over' : ''}">
+        <svg viewBox="0 0 140 140" aria-hidden="true"><circle cx="70" cy="70" r="${R}" class="mc-track"/>
+          ${kp > 0 ? '' : '<!--'}<circle cx="70" cy="70" r="${R}" class="mc-fill" stroke-dasharray="${(L * kp).toFixed(1)} ${L.toFixed(1)}" transform="rotate(-90 70 70)"/>${kp > 0 ? '' : '-->'}</svg>
+        <span class="mc-c"><b class="num">${fmtKcal(tot.kcal)}</b><small class="num">${t ? `/ ${fmtKcal(t.kcal)} kcal` : 'kcal'}</small></span>
+      </span>
+      <span class="mc-row">${macros}</span>
+    </button>
+    ${dietBar(k, false)}
+    ${!t ? `<button class="btn sm primary" data-action="food-targets">🎯 Set your daily targets</button>`
+      : macroMore ? `<div class="mc-more">${ideas}<div class="row" style="gap:8px"><button class="btn sm" data-action="food-targets">🎯 Recalculate</button><button class="btn sm ghost" data-action="food-targets-manual">Edit targets</button></div></div>` : ''}
   </div>`;
 }
 const MACRO_COLORS = { protein: '#a3ff5e', carbs: '#3dd9ff', fat: '#ffb341' };
-function macroCard(k) {
-  const t = nut().targets, tot = dayTotals(k);
-  return `<div class="card macro-card">
-    ${macroLine({ eaten: tot.kcal, target: t?.kcal ?? null, unit: 'kcal', label: 'Calories', color: '#ff8a3d', big: true })}
-    <div class="mline-row">${MACROS.map(([id, l]) => macroLine({ eaten: tot[id], target: t?.[id] ?? null, unit: 'g', label: l, color: MACRO_COLORS[id] })).join('')}</div>
-    ${typeof dietBar === 'function' ? dietBar(k) : ''}
-    <div class="row" style="gap:8px">
-      ${t ? `<button class="btn sm" data-action="food-targets">🎯 Recalculate</button><button class="btn sm ghost" data-action="food-targets-manual">Edit targets</button>`
-        : `<button class="btn sm primary" data-action="food-targets">🎯 Set your daily targets</button>`}
-    </div>
-  </div>`;
-}
+actions['macro-more'] = () => { macroMore = !macroMore; render(); };
 
 /* ---------- "For you" carousel (Today) ---------- */
 function forYouCard(items) {

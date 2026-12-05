@@ -244,7 +244,8 @@ function findFood(date, q) {
 }
 
 /* ---------- On the Food page: diet chip + ideas for what's left ---------- */
-function dietBar(k) {
+// "Still need … try:" foods for the macro with the biggest gap today ('' when nothing is missing).
+function dietIdeas(k) {
   const n = nut(), d = currentDiet(), t = n.targets;
   let ideas = '';
   if (t && k === dkey()) {
@@ -259,6 +260,10 @@ function dietBar(k) {
         <div class="food-ideas">${foods.map(f => `<button type="button" class="food-idea" data-action="diet-find" data-q="${esc(L2(f.en, f.cs))}"><span>${f.e}</span>${esc(L2(f.en, f.cs))}</button>`).join('')}</div></div>`;
     }
   }
+  return ideas;
+}
+function dietBar(k, withIdeas = true) {
+  const d = currentDiet(), ideas = withIdeas ? dietIdeas(k) : '';
   return `<div class="diet-bar no-tr">
     <button type="button" class="diet-chip" data-action="diet-open">${d.e} <b>${dName(d)}</b><span class="small muted">· ${L2('change diet', 'změnit stravu')}</span></button>
     ${ideas}</div>`;
