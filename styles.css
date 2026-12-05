@@ -1206,3 +1206,11 @@ html, body { overflow-x: clip; }
 /* A tip that opens the place to set it */
 .link-tip { margin: 0; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
 .link-tip b { color: #a3ff5e; font-weight: 600; white-space: nowrap; }
+
+/* Samsung Health / Health Connect pop-up */
+.hc-sheet { display: flex; flex-direction: column; gap: 12px; }
+.hc-msg { margin: 0; padding: 8px 12px; border-radius: 12px; color: #ffb341; background: rgba(255, 179, 65, .1); }
+.hc-steps { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, .04); }
+.hc-steps b { color: var(--text); font-weight: 600; }
+.hc-actions { flex-wrap: wrap; }
+.hc-actions .btn { white-space: nowrap; }

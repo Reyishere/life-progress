@@ -267,6 +267,7 @@ ICONS.search = '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>';
 ICONS.bell = '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>';
 ICONS.globe = '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>';
 ICONS.shield = '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>';
+ICONS.heart = '<path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.1 0 3.5 1.1 4.3 2.4h2c.8-1.3 2.2-2.4 4.3-2.4 3.7 0 5.8 3.9 4.3 7.3C19.5 16.4 12 21 12 21z"/>';
 ICONS.trash = '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>';
 
 const setRow = ({ ic, title, sub = '', action = '', href = '', attrs = '', right = '' }) => {
@@ -289,6 +290,7 @@ views.settings = () => {
     setRow({ ic: 'utensils', title: 'Diet', sub: `${currentDiet().e} ${dName(currentDiet())}`, action: 'diet-view', attrs: 'data-id=""' }),
     setRow({ ic: 'sparkles', title: 'Recalculate from my body', sub: 'Age, height, weight, activity, goal', action: 'food-targets' }),
     setRow({ ic: 'droplet', title: 'Water goal', sub: fmtL(waterGoal()), action: 'water-goal' }),
+    setRow({ ic: 'heart', title: 'Samsung Health', sub: hcSub(), action: 'health-open' }),
     setRow({ ic: 'moon', title: 'Sleep, steps & cardio goals', sub: `${sleepGoal()} h sleep · ${stepsGoal().toLocaleString()} steps`, action: 'act-goals' }),
   ])}
   ${setSection('AI coach', [

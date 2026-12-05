@@ -67,7 +67,7 @@ function stepsForm(date) {
     onDelete: act().steps[date] ? () => { delete act().steps[date]; commit(); } : null,
     fields: [
       { name: 'date', label: 'Day', type: 'date', value: date },
-      { name: 'steps', label: 'Steps', type: 'number', value: act().steps[date] || '', hint: 'Copy the number from your phone’s health app (Samsung Health / Google Fit).' },
+      { name: 'steps', label: 'Steps', type: 'number', value: act().steps[date] || '', hint: NATIVE ? 'Or connect Samsung Health in Settings to fill this in automatically.' : 'Copy the number from your phone’s health app (Samsung Health / Google Fit).' },
     ],
     onSubmit: v => {
       const n = Math.round(num(v.steps) || 0);
@@ -172,6 +172,7 @@ views.activity = () => {
       <div class="card-head" style="margin:0"><h2>👟 Steps</h2><button class="btn sm ${steps ? '' : 'primary'}" data-action="act-steps">${steps ? 'Edit' : 'Log steps'}</button></div>
       <div class="big-stat"><b>${steps ? steps.toLocaleString() : '–'}</b> <span class="muted small">/ ${stepsGoal().toLocaleString()}</span></div>
       <div class="bar"><i style="width:${Math.min(100, steps / stepsGoal() * 100)}%"></i></div>
+      ${NATIVE && !hcState().on ? `<button type="button" class="chip-btn no-tr" data-action="health-open" style="align-self:flex-start">❤ ${L2('Fill in automatically from Samsung Health', 'Doplňovat automaticky ze Samsung Health')}</button>` : ''}
       ${stepVals.some(Boolean) ? columnChart(days14.map((d, i) => ({ name: label(d), value: stepVals[i], label: false, title: `${fmtDate(d)}: ${(stepVals[i] || 0).toLocaleString()} steps` })), { max: Math.max(stepsGoal() * 1.25, ...stepVals.filter(Boolean)), fmt: v => Math.round(v / 1000) + 'k' }) : ''}
       <p class="small muted" style="margin:0">7-day average: <b>${avgSteps ? Math.round(avgSteps).toLocaleString() : '–'}</b></p>
     </div>

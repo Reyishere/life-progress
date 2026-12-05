@@ -25,7 +25,7 @@ registerCs({
   'days': 'dní', 'wk': 'týd.', 'kcal': 'kcal', 'g': 'g', 'kg': 'kg', 'l': 'l', 'grams': 'gramy', 'x': 'x',
 
   // ---------- Today ----------
-  'How do you feel?': 'Jak se cítíš?', 'Add a note': 'Přidat poznámku', 'Calories': 'Kalorie', 'Water': 'Voda', 'set a target': 'nastav cíl', 'Set a target ›': 'Nastav cíl ›', 'kcal · Set a target ›': 'kcal · nastav cíl ›', 'none today': 'dnes žádné', 'all done 🎉': 'vše hotovo 🎉',
+  'How do you feel?': 'Jak se cítíš?', 'Add a note': 'Přidat poznámku', 'Calories': 'Kalorie', 'Water': 'Voda', 'set a target': 'nastav cíl', 'Or connect Samsung Health in Settings to fill this in automatically.': 'Nebo v Nastavení připoj Samsung Health a doplní se to samo.', 'Set a target ›': 'Nastav cíl ›', 'kcal · Set a target ›': 'kcal · nastav cíl ›', 'none today': 'dnes žádné', 'all done 🎉': 'vše hotovo 🎉',
   'Scan': 'Skenovat', 'Weight': 'Váha', 'Photo': 'Fotka', 'Sleep': 'Spánek', 'Steps': 'Kroky', 'Cardio': 'Kardio', 'sleep': 'spánek', 'steps': 'kroky', 'cardio': 'kardio',
   'Add your first habit': 'Přidej svůj první návyk', 'Goals in focus': 'Cíle v hledáčku', 'All goals': 'Všechny cíle',
   'No habits scheduled for this day. Enjoy the rest! 🌿': 'Na tento den nemáš naplánované žádné návyky. Užij si volno! 🌿',
