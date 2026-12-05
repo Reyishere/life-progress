@@ -158,13 +158,23 @@ const ACTIVITY = [
 function calcTargets(p) {
   const bmr = 10 * p.weight + 6.25 * p.height - 5 * p.age + (p.sex === 'm' ? 5 : -161);
   const tdee = bmr * p.activity;
-  let kcal = p.goal === 'lose' ? Math.max(p.sex === 'm' ? 1500 : 1200, tdee - 500) : p.goal === 'gain' ? tdee + 300 : tdee;
+  const rate = goalRate(p), floor = p.sex === 'm' ? 1500 : 1200;
+  let kcal = tdee + rate * KCAL_PER_KG / 7; // 1 kg of body weight ≈ 7 700 kcal
+  if (rate < 0) kcal = Math.max(floor, kcal);
   kcal = Math.round(kcal / 10) * 10;
-  const protein = Math.round(p.weight * (p.goal === 'lose' ? 2.0 : 1.8));
+  const protein = Math.round(p.weight * (rate <= -0.75 ? 2.2 : rate < 0 ? 2.0 : 1.8)); // more protein keeps muscle in a big deficit
   const fat = Math.round(kcal * 0.27 / 9);
   const carbs = Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4));
-  return { kcal, protein, carbs, fat, tdee: Math.round(tdee) };
+  return { kcal, protein, carbs, fat, tdee: Math.round(tdee), rate, realRate: Math.round((kcal - tdee) * 7 / KCAL_PER_KG * 100) / 100 };
 }
+const KCAL_PER_KG = 7700;
+// kg per week: below 0 = lose, above 0 = gain. Older profiles only have goal: lose / keep / gain.
+const goalRate = p => p.rate != null ? +p.rate : p.goal === 'lose' ? -0.5 : p.goal === 'gain' ? 0.25 : 0;
+const kgNum = v => (LANG === 'cs' ? String(Math.abs(v)).replace('.', ',') : String(Math.abs(v)));
+const GOAL_RATES = [
+  [-1.5, 'Lose fast', 'Hubnout rychle'], [-1, 'Lose', 'Hubnout'], [-0.75, 'Lose', 'Hubnout'], [-0.5, 'Lose (recommended)', 'Hubnout (doporučeno)'], [-0.25, 'Lose slowly', 'Hubnout pomalu'],
+  [0, 'Keep my weight', 'Udržet váhu'], [0.25, 'Gain slowly / lean muscle', 'Přibrat pomalu / čisté svaly'], [0.5, 'Gain', 'Přibrat'],
+];
 function targetsForm() {
   const n = nut(), p = n.profile || {};
   openForm({
@@ -176,24 +186,25 @@ function targetsForm() {
       [{ name: 'height', label: 'Height (cm)', type: 'number', value: p.height ?? '' },
        { name: 'weight', label: 'Weight (kg)', type: 'number', value: latestWeight() ?? p.weight ?? '' }],
       { name: 'activity', label: 'Activity level', type: 'select', options: ACTIVITY.map(([v, l]) => ({ value: String(v), label: l, selected: +p.activity === v || (!p.activity && v === 1.375) })) },
-      { name: 'goal', label: 'Goal', type: 'select', options: [
-        { value: 'lose', label: 'Lose weight (about −0.5 kg per week)', selected: p.goal === 'lose' },
-        { value: 'keep', label: 'Keep my weight', selected: !p.goal || p.goal === 'keep' },
-        { value: 'gain', label: 'Gain weight / build muscle (slowly)', selected: p.goal === 'gain' },
-      ] },
+      { name: 'rate', label: L2('Goal', 'Cíl'), type: 'select', options: GOAL_RATES.map(([r, en, cs]) => ({ value: String(r), selected: goalRate(p) === r,
+        label: L2(en, cs) + (r ? ` · ${r < 0 ? '−' : '+'}${kgNum(r)} ${L2('kg per week', 'kg týdně')}` : '') })) },
     ],
     onSubmit: v => {
-      const prof = { sex: v.sex, age: num(v.age), height: num(v.height), weight: num(v.weight), activity: num(v.activity), goal: v.goal };
+      const rate = num(v.rate) || 0;
+      const prof = { sex: v.sex, age: num(v.age), height: num(v.height), weight: num(v.weight), activity: num(v.activity), rate, goal: rate < 0 ? 'lose' : rate > 0 ? 'gain' : 'keep' };
       if (!prof.age || prof.age < 14 || prof.age > 100) return 'Enter your age';
       if (!prof.height || prof.height < 120 || prof.height > 230) return 'Enter your height in cm';
       if (!prof.weight || prof.weight < 30 || prof.weight > 300) return 'Enter your weight in kg';
       n.profile = prof;
       n.targets = calcTargets(prof);
       if (!n.weight[dkey()]) n.weight[dkey()] = prof.weight;
-      commit(); toast(`Targets set: ${fmtKcal(n.targets.kcal)} kcal per day`);
+      commit();
+      const t = n.targets;
+      if (t.realRate > t.rate + 0.05) toast(L2(`Targets set: ${fmtKcal(t.kcal)} kcal per day. That is the safe minimum, so expect about −${kgNum(Math.round(t.realRate * 10) / 10)} kg per week.`, `Cíle nastaveny: ${fmtKcal(t.kcal)} kcal denně. To je bezpečné minimum, počítej asi s −${kgNum(Math.round(t.realRate * 10) / 10)} kg týdně.`), 6000);
+      else toast(`Targets set: ${fmtKcal(t.kcal)} kcal per day`);
     },
   });
-  $('#modal form').insertAdjacentHTML('beforeend', '<p class="small muted" style="margin:0">Uses the Mifflin–St Jeor formula. It’s an estimate: adjust after 2–3 weeks based on how your weight actually changes. Not medical advice.</p>');
+  $('#modal form').insertAdjacentHTML('beforeend', `<p class="small muted no-tr" style="margin:0">${L2('−1 kg or more per week is a big deficit: more hunger and some muscle loss, best for a few weeks or with a lot to lose. Calories never go below 1 500 (men) / 1 200 (women).', '−1 kg a víc týdně je velký deficit: víc hladu a trochu ztráty svalů, vhodné na pár týdnů nebo při větší nadváze. Kalorie nikdy neklesnou pod 1 500 (muži) / 1 200 (ženy).')}</p>` + '<p class="small muted" style="margin:0">Uses the Mifflin–St Jeor formula. It’s an estimate: adjust after 2–3 weeks based on how your weight actually changes. Not medical advice.</p>');
   $('#modal form').appendChild($('#modal .form-actions'));
 }
 function targetsManual() {
@@ -1293,7 +1304,7 @@ function nutritionFindings(days, add) {
 }
 function nutritionSnapshot() {
   const n = nut(), t = n.targets, L = ['', '## Nutrition'];
-  if (n.profile) L.push(`Profile: ${n.profile.sex === 'f' ? 'female' : 'male'}, ${n.profile.age} y, ${n.profile.height} cm, goal: ${n.profile.goal} weight.`);
+  if (n.profile) L.push(`Profile: ${n.profile.sex === 'f' ? 'female' : 'male'}, ${n.profile.age} y, ${n.profile.height} cm, goal: ${n.profile.goal} weight (${goalRate(n.profile)} kg per week).`);
   if (typeof currentDiet === 'function') { const d = currentDiet(); L.push(`Chosen diet: ${d.name[0]} (${d.tag[0]}). Suggest foods and meals that fit it.`); }
   L.push(t ? `Daily targets: ${t.kcal} kcal, protein ${t.protein} g, carbs ${t.carbs} g, fat ${t.fat} g.` : 'No calorie targets set.');
   const days = lastNDays(14).filter(d => dayTotals(d).kcal > 0);

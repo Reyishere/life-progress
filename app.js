@@ -177,11 +177,11 @@ function lifeScore(r) {
 
 /* ---------- UI primitives ---------- */
 let toastTimer;
-function toast(msg) {
+function toast(msg, ms = 2400) {
   const t = $('#toast');
   t.textContent = msg; t.classList.remove('has-act'); t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
+  toastTimer = setTimeout(() => t.classList.remove("show"), ms);
 }
 
 /* ---------- Date & time fields: always day/month/year and 24-hour ----------
