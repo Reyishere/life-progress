@@ -288,6 +288,7 @@ views.settings = () => {
   ${setSection('Profile & targets', [
     setRow({ ic: 'target', title: 'Food targets', sub: t ? `${fmtKcal(t.kcal)} kcal · P ${t.protein} · C ${t.carbs} · F ${t.fat} g` : 'Not set yet', action: 'food-targets-manual', attrs: t ? '' : 'data-first="1"' }),
     setRow({ ic: 'utensils', title: 'Diet', sub: `${currentDiet().e} ${dName(currentDiet())}`, action: 'diet-view', attrs: 'data-id=""' }),
+    setRow({ ic: 'sparkles', title: L2('Calories from my week (coach)', 'Kalorie podle mého týdne (kouč)'), sub: L2('Tell the coach your training, it works out your target', 'Řekni koučovi své tréninky, spočítá ti cíl'), action: 'week-plan' }),
     setRow({ ic: 'sparkles', title: 'Recalculate from my body', sub: 'Age, height, weight, activity, goal', action: 'food-targets' }),
     setRow({ ic: 'droplet', title: 'Water goal', sub: fmtL(waterGoal()), action: 'water-goal' }),
     setRow({ ic: 'heart', title: 'Samsung Health', sub: hcSub(), action: 'health-open' }),

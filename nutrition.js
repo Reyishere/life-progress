@@ -185,7 +185,7 @@ function targetsForm() {
        { name: 'age', label: 'Age', type: 'number', value: p.age ?? '' }],
       [{ name: 'height', label: 'Height (cm)', type: 'number', value: p.height ?? '' },
        { name: 'weight', label: 'Weight (kg)', type: 'number', value: latestWeight() ?? p.weight ?? '' }],
-      { name: 'activity', label: 'Activity level', type: 'select', options: ACTIVITY.map(([v, l]) => ({ value: String(v), label: l, selected: +p.activity === v || (!p.activity && v === 1.375) })) },
+      { name: 'activity', label: 'Activity level', type: 'select', options: [...(p.week && !ACTIVITY.some(([v]) => v === +p.activity) ? [{ value: String(p.activity), label: L2(`From my week with the coach (×${p.activity})`, `Podle mého týdne s koučem (×${p.activity})`), selected: true }] : []), ...ACTIVITY.map(([v, l]) => ({ value: String(v), label: l, selected: +p.activity === v || (!p.activity && v === 1.375) }))] },
       { name: 'rate', label: L2('Goal', 'Cíl'), type: 'select', options: GOAL_RATES.map(([r, en, cs]) => ({ value: String(r), selected: goalRate(p) === r,
         label: L2(en, cs) + (r ? ` · ${r < 0 ? '−' : '+'}${kgNum(r)} ${L2('kg per week', 'kg týdně')}` : '') })) },
     ],
@@ -204,6 +204,7 @@ function targetsForm() {
       else toast(`Targets set: ${fmtKcal(t.kcal)} kcal per day`);
     },
   });
+  $('#modal form h2').insertAdjacentHTML('afterend', `<button type="button" class="wp-entry no-tr" data-wp="open"><b>✦ ${L2('Train a lot? Let the coach estimate it from your week', 'Hodně trénuješ? Nech kouče spočítat to podle tvého týdne')}</b><span class="small muted">${L2('e.g. MMA Monday, football Wednesday: it asks a few questions', 'např. MMA v pondělí, fotbal ve středu: zeptá se na pár věcí')}</span></button>`);
   $('#modal form').insertAdjacentHTML('beforeend', `<p class="small muted no-tr" style="margin:0">${L2('−1 kg or more per week is a big deficit: more hunger and some muscle loss, best for a few weeks or with a lot to lose. Calories never go below 1 500 (men) / 1 200 (women).', '−1 kg a víc týdně je velký deficit: víc hladu a trochu ztráty svalů, vhodné na pár týdnů nebo při větší nadváze. Kalorie nikdy neklesnou pod 1 500 (muži) / 1 200 (ženy).')}</p>` + '<p class="small muted" style="margin:0">Uses the Mifflin–St Jeor formula. It’s an estimate: adjust after 2–3 weeks based on how your weight actually changes. Not medical advice.</p>');
   $('#modal form').appendChild($('#modal .form-actions'));
 }
@@ -1305,6 +1306,7 @@ function nutritionFindings(days, add) {
 function nutritionSnapshot() {
   const n = nut(), t = n.targets, L = ['', '## Nutrition'];
   if (n.profile) L.push(`Profile: ${n.profile.sex === 'f' ? 'female' : 'male'}, ${n.profile.age} y, ${n.profile.height} cm, goal: ${n.profile.goal} weight (${goalRate(n.profile)} kg per week).`);
+  if (n.profile?.week?.sessions?.length) L.push(`Typical training week: ${n.profile.week.sessions.map(s => `${s.day} ${s.activity} ${s.minutes} min (~${s.kcal} kcal)`).join('; ')}; daily life: ${n.profile.week.life}.`);
   if (typeof currentDiet === 'function') { const d = currentDiet(); L.push(`Chosen diet: ${d.name[0]} (${d.tag[0]}). Suggest foods and meals that fit it.`); }
   L.push(t ? `Daily targets: ${t.kcal} kcal, protein ${t.protein} g, carbs ${t.carbs} g, fat ${t.fat} g.` : 'No calorie targets set.');
   const days = lastNDays(14).filter(d => dayTotals(d).kcal > 0);
