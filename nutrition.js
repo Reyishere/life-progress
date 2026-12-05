@@ -204,7 +204,6 @@ function targetsForm() {
       else toast(`Targets set: ${fmtKcal(t.kcal)} kcal per day`);
     },
   });
-  $('#modal form h2').insertAdjacentHTML('afterend', `<button type="button" class="wp-entry no-tr" data-wp="open"><b>✦ ${L2('Train a lot? Let the coach estimate it from your week', 'Hodně trénuješ? Nech kouče spočítat to podle tvého týdne')}</b><span class="small muted">${L2('e.g. MMA Monday, football Wednesday: it asks a few questions', 'např. MMA v pondělí, fotbal ve středu: zeptá se na pár věcí')}</span></button>`);
   $('#modal form').insertAdjacentHTML('beforeend', `<p class="small muted no-tr" style="margin:0">${L2('−1 kg or more per week is a big deficit: more hunger and some muscle loss, best for a few weeks or with a lot to lose. Calories never go below 1 500 (men) / 1 200 (women).', '−1 kg a víc týdně je velký deficit: víc hladu a trochu ztráty svalů, vhodné na pár týdnů nebo při větší nadváze. Kalorie nikdy neklesnou pod 1 500 (muži) / 1 200 (ženy).')}</p>` + '<p class="small muted" style="margin:0">Uses the Mifflin–St Jeor formula. It’s an estimate: adjust after 2–3 weeks based on how your weight actually changes. Not medical advice.</p>');
   $('#modal form').appendChild($('#modal .form-actions'));
 }

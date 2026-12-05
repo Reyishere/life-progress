@@ -77,7 +77,7 @@ views.today = () => {
   const prev = dkey(addDays(parseKey(k), -1)), next = dkey(addDays(parseKey(k), 1));
 
   const rings = [
-    ring({ value: kcal, max: t?.kcal, label: 'Calories', center: fmtKcal(kcal), sub: t ? (kcal <= t.kcal ? `${fmtKcal(t.kcal - kcal)} left` : `${fmtKcal(kcal - t.kcal)} over`) : 'Set a target ›', grad: ['#ff6b3d', '#ffb341'], href: '#food', action: t ? '' : 'food-targets' }),
+    ring({ value: kcal, max: t?.kcal, label: 'Calories', center: fmtKcal(kcal), sub: t ? (kcal <= t.kcal ? `${fmtKcal(t.kcal - kcal)} left` : `${fmtKcal(kcal - t.kcal)} over`) : 'Set a target ›', grad: ['#ff6b3d', '#ffb341'], href: '#food', action: t ? '' : 'kcal-goal' }),
     ring({ value: water, max: wGoal, label: 'Water', center: fmtL(water).replace(' l', '<small>l</small>'), sub: `of ${fmtL(wGoal)}`, grad: ['#3dd9ff', '#7b61ff'], href: '#food' }),
     ring({ value: doneN, max: counted.length, label: 'Habits', center: `${doneN}<small>/${counted.length}</small>`, sub: counted.length ? (doneN === counted.length ? 'all done 🎉' : `${counted.length - doneN} to go`) : 'none today', grad: ['#a3ff5e', '#5effc4'], glow: '#a3ff5e', href: '#habits' }),
   ].join('');
