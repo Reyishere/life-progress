@@ -1237,3 +1237,23 @@ html, body { overflow-x: clip; }
 .wp-sheet .form-actions { flex-wrap: wrap; }
 .wp-sheet .form-actions .btn { white-space: nowrap; }
 .wp-sheet .form-actions [data-wp="use"] { flex: 1 1 100%; order: -1; }
+
+/* Daily calories editor and the buttons under the Food counter */
+.mc-tools { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
+.ks-sheet { display: flex; flex-direction: column; gap: 14px; }
+.ks-num { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ks-num > div { display: flex; flex-direction: column; align-items: center; }
+.ks-num b { font-size: 2.4rem; letter-spacing: -.02em; line-height: 1.1; color: #ff8a3d; }
+.ks-num span { font-size: .8rem; color: var(--muted); }
+.ks-pm { width: 52px; height: 52px; border-radius: 50%; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 1.6rem; line-height: 1; cursor: pointer; }
+#ks-range { width: 100%; accent-color: #ff8a3d; }
+.ks-mac, .ks-info { margin: 0; text-align: center; }
+.ks-mac b { color: var(--text); }
+.ks-info.warn { color: #ffb341; }
+.ks-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+.ks-chip { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 7px 10px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font: inherit; cursor: pointer; }
+.ks-chip b { font-size: .85rem; font-weight: 600; } .ks-chip small { font-size: .72rem; color: var(--muted); }
+.ks-chip.on { border-color: #ff8a3d; background: rgba(255, 138, 61, .12); }
+.ks-tools { display: flex; flex-direction: column; gap: 8px; }
+.coach-tools { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 4px 0 8px; }
+.coach-tools .chip-btn { flex: 0 0 auto; }

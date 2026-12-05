@@ -223,8 +223,9 @@ function macroCard(k) {
       </span>
       <span class="mc-row">${macros}</span>
     </button>
+    ${t ? `<div class="mc-tools no-tr"><button type="button" class="chip-btn" data-action="kcal-goal">🎯 ${L2('Change goal', 'Změnit cíl')}</button><button type="button" class="chip-btn" data-action="week-plan">✦ ${L2('From my week', 'Podle týdne')}</button></div>` : ''}
     ${dietBar(k, false)}
-    ${!t ? `<button class="btn sm primary" data-action="food-targets">🎯 Set your daily targets</button>`
+    ${!t ? `<div class="mc-tools no-tr"><button class="btn sm primary" data-action="food-targets">🎯 ${L2('Set your daily targets', 'Nastav si denní cíle')}</button><button type="button" class="btn sm" data-action="week-plan">✦ ${L2('From my week (coach)', 'Podle týdne (kouč)')}</button></div>`
       : macroMore ? `<div class="mc-more">${ideas}<div class="row" style="gap:8px"><button class="btn sm" data-action="food-targets">🎯 Recalculate</button><button class="btn sm ghost" data-action="food-targets-manual">Edit targets</button></div></div>` : ''}
   </div>`;
 }
@@ -286,7 +287,7 @@ views.settings = () => {
   <div class="page-head"><div><h1>Settings</h1><p>Everything is saved privately on this device.</p></div></div>
   <div class="set-wrap">
   ${setSection('Profile & targets', [
-    setRow({ ic: 'target', title: 'Food targets', sub: t ? `${fmtKcal(t.kcal)} kcal · P ${t.protein} · C ${t.carbs} · F ${t.fat} g` : 'Not set yet', action: 'food-targets-manual', attrs: t ? '' : 'data-first="1"' }),
+    setRow({ ic: 'target', title: 'Food targets', sub: t ? `${fmtKcal(t.kcal)} kcal · P ${t.protein} · C ${t.carbs} · F ${t.fat} g` : 'Not set yet', action: 'kcal-goal', attrs: t ? '' : 'data-first="1"' }),
     setRow({ ic: 'utensils', title: 'Diet', sub: `${currentDiet().e} ${dName(currentDiet())}`, action: 'diet-view', attrs: 'data-id=""' }),
     setRow({ ic: 'sparkles', title: L2('Calories from my week (coach)', 'Kalorie podle mého týdne (kouč)'), sub: L2('Tell the coach your training, it works out your target', 'Řekni koučovi své tréninky, spočítá ti cíl'), action: 'week-plan' }),
     setRow({ ic: 'sparkles', title: 'Recalculate from my body', sub: 'Age, height, weight, activity, goal', action: 'food-targets' }),

@@ -557,11 +557,12 @@ views.coach = () => {
       <div class="hello-av">✦</div>
       <h2>Hi! I’m your coach.</h2>
       <p class="muted">I can see your goals, habits, moods, food and sleep. Ask me anything, or start here:</p>
-      <div class="starter-grid">${STARTERS.map(([i, l], idx) => `<button class="starter" data-action="coach-starter" data-id="${idx}"><span class="st-e">${i}</span><span>${esc(l)}</span></button>`).join('')}</div>
+      <div class="starter-grid"><button class="starter no-tr" data-action="week-plan"><span class="st-e">🔥</span><span>${L2('Work out my calories from my week', 'Spočítej mi kalorie podle mého týdne')}</span></button>${STARTERS.map(([i, l], idx) => `<button class="starter" data-action="coach-starter" data-id="${idx}"><span class="st-e">${i}</span><span>${esc(l)}</span></button>`).join('')}</div>
     </div>` : '';
 
   return head + `
   <div class="chat-meta small muted"><span>✦ ${esc(model.name)}</span><span>${fmtUsd(sp.usd)} this month</span><span>🧠 ${state.coachMemory.length} memories</span><span>journal ${cfg.includeJournal ? 'shared' : 'not shared'}</span></div>
+  <div class="coach-tools no-tr"><button type="button" class="chip-btn" data-action="week-plan">🔥 ${L2('Calories from my week', 'Kalorie podle mého týdne')}</button><button type="button" class="chip-btn" data-action="kcal-goal">🎯 ${L2('Calorie goal', 'Cíl kalorií')}</button></div>
   <div class="chat" id="chat">${empty}${bubbles}${pending}
     ${coachError ? `<div class="msg error">⚠ ${esc(coachError)}</div>` : ''}
   </div>

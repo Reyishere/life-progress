@@ -176,3 +176,81 @@ $('#modal').addEventListener('click', e => {
 });
 $('#modal').addEventListener('close', () => { delete $('#modal').dataset.wp; });
 actions['week-plan'] = () => weekPlanOpen();
+
+/* ---------- Daily calories: change the goal quickly ---------- */
+// − / + and a slider for the number, goal-speed chips when your burn is known, and the bigger tools.
+let ks = null; // { kcal, rate }
+const ksBurn = () => { const n = nut(), p = n.profile; return n.targets?.tdee || (p?.weight && p.height && p.age ? calcTargets(p).tdee : null); };
+const ksFloor = () => nut().profile?.sex === 'f' ? 1200 : 1500;
+function ksMacros(kcal) {
+  const n = nut(), w = latestWeight() ?? n.profile?.weight, burn = ksBurn();
+  const goal = burn ? (kcal < burn - 100 ? 'lose' : kcal > burn + 100 ? 'gain' : 'keep') : n.profile?.goal;
+  return dietMacros(currentDiet(), kcal, w, goal);
+}
+function ksInfo(kcal) {
+  const burn = ksBurn();
+  if (!burn) return L2('Tip: recalculate from your body or week once, then this shows how fast you lose or gain.', 'Tip: jednou si to spočítej podle těla nebo týdne a tady uvidíš, jak rychle hubneš nebo přibíráš.');
+  const wk = Math.round((kcal - burn) * 7 / KCAL_PER_KG * 100) / 100;
+  const speed = Math.abs(wk) < 0.1 ? L2('about keeps your weight', 'zhruba udrží váhu') : `${wk < 0 ? '−' : '+'}${kgNum(Math.round(Math.abs(wk) * 10) / 10)} ${L2('kg per week', 'kg týdně')}`;
+  return L2(`You burn about ${fmtKcal(burn)} kcal a day, so this is ${speed}.`, `Spálíš asi ${fmtKcal(burn)} kcal denně, takže je to ${speed}.`);
+}
+function kcalSheet() {
+  const n = nut(), t = n.targets, burn = ksBurn();
+  ks = { kcal: t?.kcal || 2000, rate: null };
+  const d = $('#modal');
+  const chips = burn ? GOAL_RATES.map(([r]) => {
+    const k = Math.round(Math.max(r < 0 ? ksFloor() : 0, burn + r * KCAL_PER_KG / 7) / 10) * 10;
+    return `<button type="button" class="ks-chip" data-ks="rate" data-r="${r}" data-k="${k}"><b>${r ? `${r < 0 ? '−' : '+'}${kgNum(r)}` : L2('Keep', 'Udržet')}</b><small class="num">${fmtKcal(k)}</small></button>`;
+  }).join('') : '';
+  d.dataset.ks = '1';
+  d.innerHTML = `<div class="form no-tr ks-sheet">
+    <h2>🎯 ${L2('Daily calories', 'Denní kalorie')}</h2>
+    <div class="ks-num"><button type="button" class="ks-pm" data-ks="minus" aria-label="−50">−</button>
+      <div><b class="num" id="ks-k">${fmtKcal(ks.kcal)}</b><span>${L2('kcal per day', 'kcal denně')}</span></div>
+      <button type="button" class="ks-pm" data-ks="plus" aria-label="+50">+</button></div>
+    <input type="range" id="ks-range" min="1000" max="5000" step="10" value="${ks.kcal}" aria-label="${L2('Calories', 'Kalorie')}">
+    <p class="small muted ks-mac" id="ks-mac"></p>
+    <p class="small ks-info" id="ks-info"></p>
+    ${chips ? `<div><div class="fr-group">${L2('Or pick a speed (kg per week)', 'Nebo vyber tempo (kg týdně)')}</div><div class="ks-chips">${chips}</div></div>` : ''}
+    <div class="ks-tools">
+      <button type="button" class="wp-entry" data-ks="week"><b>✦ ${L2('Calories from my week (coach)', 'Kalorie podle mého týdne (kouč)')}</b><span class="small muted">${L2('Tell the coach your training, it works it out', 'Řekni koučovi své tréninky, spočítá to')}</span></button>
+      <div class="row" style="gap:8px"><button type="button" class="btn sm" data-ks="body">${L2('Recalculate from my body', 'Přepočítat podle těla')}</button><button type="button" class="btn sm ghost" data-ks="manual">${L2('Exact grams', 'Přesné gramy')}</button></div>
+    </div>
+    <div class="form-actions"><button type="button" class="btn ghost" data-ks="close">${L2('Cancel', 'Zrušit')}</button><button type="button" class="btn primary" data-ks="save">${L2('Save', 'Uložit')}</button></div>
+  </div>`;
+  if (!d.open) d.showModal();
+  $('#ks-range', d).addEventListener('input', e => ksSet(+e.target.value));
+  ksSet(ks.kcal);
+}
+function ksSet(kcal, rate = null) {
+  ks.kcal = Math.max(1000, Math.min(5000, Math.round(kcal / 10) * 10)); ks.rate = rate;
+  const m = ksMacros(ks.kcal), d = $('#modal');
+  $('#ks-k', d).textContent = fmtKcal(ks.kcal);
+  if (+$('#ks-range', d).value !== ks.kcal) $('#ks-range', d).value = ks.kcal;
+  $('#ks-mac', d).innerHTML = `${L2('Protein', 'Bílkoviny')} <b class="num">${m.protein} g</b> · ${L2('Carbs', 'Sacharidy')} <b class="num">${m.carbs} g</b> · ${L2('Fat', 'Tuky')} <b class="num">${m.fat} g</b>`;
+  $('#ks-info', d).textContent = ksInfo(ks.kcal);
+  $('#ks-info', d).classList.toggle('warn', ks.kcal < ksFloor());
+  if (ks.kcal < ksFloor()) $('#ks-info', d).textContent += ' ' + L2(`Below ${fmtKcal(ksFloor())} kcal is hard to keep up healthily.`, `Pod ${fmtKcal(ksFloor())} kcal se to zdravě vydržet nedá.`);
+  d.querySelectorAll('.ks-chip').forEach(c => c.classList.toggle('on', +c.dataset.k === ks.kcal && (rate == null || +c.dataset.r === rate)));
+}
+$('#modal').addEventListener('click', e => {
+  const el = e.target.closest('[data-ks]'), d = $('#modal');
+  if (!el || !d.dataset.ks) return;
+  const a = el.dataset.ks;
+  if (a === 'minus') ksSet(ks.kcal - 50);
+  else if (a === 'plus') ksSet(ks.kcal + 50);
+  else if (a === 'rate') ksSet(+el.dataset.k, +el.dataset.r);
+  else if (a === 'close') d.close();
+  else if (a === 'week') { d.close(); weekPlanOpen(); }
+  else if (a === 'body') { d.close(); targetsForm(); }
+  else if (a === 'manual') { d.close(); targetsManual(); }
+  else if (a === 'save') {
+    const n = nut(), m = ksMacros(ks.kcal);
+    n.targets = { ...(n.targets || {}), kcal: ks.kcal, ...m, tdee: ksBurn() || n.targets?.tdee };
+    if (ks.rate != null && n.profile) { n.profile.rate = ks.rate; n.profile.goal = ks.rate < 0 ? 'lose' : ks.rate > 0 ? 'gain' : 'keep'; }
+    d.close(); commit();
+    toast(L2(`Goal: ${fmtKcal(ks.kcal)} kcal per day`, `Cíl: ${fmtKcal(ks.kcal)} kcal denně`));
+  }
+});
+$('#modal').addEventListener('close', () => { delete $('#modal').dataset.ks; });
+actions['kcal-goal'] = () => kcalSheet();
