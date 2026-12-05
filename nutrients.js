@@ -11,7 +11,7 @@ const NUTRIENTS = [
   ['vit_c', 'Vitamin C', 'Vitamin C', 'mg', 80, 'goal'],
   ['vit_d', 'Vitamin D', 'Vitamin D', 'µg', 5, 'goal'],
   ['vit_b12', 'Vitamin B12', 'Vitamin B12', 'µg', 2.5, 'goal'],
-  ['folate', 'Folate (B9)', 'Kyselina listová (B9)', 'µg', 200, 'goal'],
+  ['folate', 'Folate (B9)', 'Folát (B9)', 'µg', 200, 'goal'],
   ['calcium', 'Calcium', 'Vápník', 'mg', 800, 'goal'],
   ['iron', 'Iron', 'Železo', 'mg', 14, 'goal'],
   ['magnesium', 'Magnesium', 'Hořčík', 'mg', 375, 'goal'],
@@ -104,11 +104,55 @@ async function estimateMicros(k, only = null) { // only: re-estimate this one fo
 
 const microNum = v => (v >= 100 ? Math.round(v) : v >= 10 ? Math.round(v * 10) / 10 : Math.round(v * 100) / 100);
 const microName = n => L2(n.en, n.cs);
-function microRow(n, v) {
-  const p = v / n.ref, over = n.kind === 'limit' && p > 1;
-  return `<div class="mi-row ${n.kind} ${over ? 'over' : ''} ${n.kind === 'goal' && p >= 1 ? 'full' : ''}">
-    <span class="mi-n">${microName(n)}</span><span class="mi-v num">${microNum(v)} <span class="muted">/ ${n.ref} ${n.unit}</span></span><span class="mi-p num">${Math.round(p * 100)} %</span>
-    <span class="mi-bar"><i style="width:${Math.min(100, p * 100).toFixed(1)}%"></i></span></div>`;
+const MICRO_SHORT = { fiber: L2('fibre', 'vláknina'), vit_a: 'A', vit_c: 'C', vit_d: 'D', vit_b12: 'B12', folate: 'B9', calcium: 'Ca', iron: 'Fe', magnesium: 'Mg', potassium: 'K', zinc: 'Zn' };
+// Everyday foods that are good sources: [English, Czech, name in Basic foods or null, what they are rich in]
+const MICRO_FOODS = [
+  ['Lentils', 'Čočka', 'Lentils', ['fiber', 'folate', 'iron', 'magnesium', 'potassium', 'zinc']],
+  ['Spinach', 'Špenát', null, ['folate', 'vit_a', 'magnesium', 'iron', 'potassium']],
+  ['Salmon', 'Losos', 'Salmon', ['vit_d', 'vit_b12', 'potassium']],
+  ['Eggs', 'Vejce', 'Egg', ['vit_d', 'vit_b12', 'vit_a']],
+  ['Beans', 'Fazole', null, ['fiber', 'folate', 'potassium', 'iron', 'magnesium']],
+  ['Broccoli', 'Brokolice', 'Broccoli', ['vit_c', 'folate', 'fiber', 'potassium']],
+  ['Greek yogurt', 'Řecký jogurt', 'Greek yogurt', ['calcium', 'vit_b12']],
+  ['Bell pepper', 'Paprika', null, ['vit_c', 'vit_a']],
+  ['Pumpkin seeds', 'Dýňová semínka', null, ['magnesium', 'zinc', 'iron']],
+  ['Beef', 'Hovězí maso', 'Beef', ['zinc', 'iron', 'vit_b12']],
+  ['Oats', 'Ovesné vločky', 'Oats', ['fiber', 'magnesium', 'zinc', 'iron']],
+  ['Carrots', 'Mrkev', null, ['vit_a', 'fiber']],
+  ['Sardines', 'Sardinky', null, ['vit_d', 'calcium', 'vit_b12']],
+  ['Kiwi', 'Kiwi', null, ['vit_c', 'fiber', 'potassium']],
+  ['Eidam cheese', 'Eidam', 'Eidam', ['calcium', 'zinc', 'vit_b12']],
+  ['Almonds', 'Mandle', 'Almonds', ['magnesium', 'fiber', 'calcium']],
+  ['Milk', 'Mléko', 'Milk', ['calcium', 'vit_b12', 'potassium']],
+  ['Avocado', 'Avokádo', 'Avocado', ['fiber', 'potassium', 'folate']],
+  ['Orange', 'Pomeranč', 'Orange', ['vit_c', 'folate']],
+  ['Banana', 'Banán', 'Banana', ['potassium', 'magnesium']],
+  ['Potatoes', 'Brambory', 'Potatoes', ['potassium', 'vit_c']],
+].map(([en, cs, basic, has]) => ({ en, cs, basic, has }));
+// Up to 3 foods that together cover the biggest gaps; a gap already covered counts less for the next pick.
+function microIdeas(sum) {
+  const w = {};
+  for (const n of NUTRIENTS) if (n.kind === 'goal' && sum[n.id] / n.ref < 0.8) w[n.id] = 1 - sum[n.id] / n.ref;
+  const picks = [];
+  while (picks.length < 3) {
+    let best = null, bestS = 0.15;
+    MICRO_FOODS.forEach((f, i) => {
+      if (picks.some(p => p.i === i)) return;
+      const s = f.has.reduce((t, id) => t + (w[id] || 0), 0);
+      if (s > bestS) { best = i; bestS = s; }
+    });
+    if (best === null) break;
+    const f = MICRO_FOODS[best], fills = f.has.filter(id => w[id]).sort((a, b) => w[b] - w[a]).slice(0, 3);
+    picks.push({ i: best, f, fills });
+    for (const id of f.has) if (w[id]) w[id] *= 0.3;
+  }
+  return picks;
+}
+function microRow(n, v, all) {
+  const p = v / n.ref, cls = n.kind === 'limit' ? (p > 1 ? 'limit over' : 'limit') : p >= 1 ? 'full' : '';
+  return `<div class="mi-row ${cls}"><span class="mi-n">${microName(n)}</span>
+    <span class="mi-bar"><i style="width:${Math.min(100, p * 100).toFixed(1)}%"></i></span><span class="mi-p num">${Math.round(p * 100)}%</span>
+    ${all ? `<span class="mi-v num">${microNum(v)} / ${n.ref} ${n.unit}</span>` : ''}</div>`;
 }
 // What one logged portion contains, the strongest nutrients first.
 function microFood(e) {
@@ -119,22 +163,33 @@ function microFood(e) {
   return `<details class="mi-food">${head}<div class="mi-chips">${vals.length ? vals.map(x => `<span class="mi-chip ${x.n.kind}">${microName(x.n)} <b class="num">${microNum(x.v)} ${x.n.unit}</b> · ${Math.round(x.v / x.n.ref * 100)} %</span>`).join('') : `<span class="small muted">${L2('Practically none of the tracked nutrients.', 'Prakticky žádné ze sledovaných látek.')}</span>`}</div>
     <button type="button" class="chip-btn" data-action="micro-redo" data-key="${esc(microKey(e))}" ${microBusy ? 'disabled' : ''}>↻ ${L2('Estimate again', 'Odhadnout znovu')}</button></details>`;
 }
+let microAll = false;
 function microCard(k) {
   const t = microTotals(k), miss = microMissing(k).length, es = dayEntries(k).filter(e => e.grams > 0);
+  const p = n => t.sum[n.id] / n.ref;
+  const goals = NUTRIENTS.filter(n => n.kind === 'goal').sort((a, b) => p(a) - p(b)), limits = NUTRIENTS.filter(n => n.kind === 'limit');
+  const low = goals.filter(n => p(n) < 0.5).length, over = limits.filter(n => p(n) > 1).length;
   const btn = miss ? `<button type="button" class="btn primary" data-action="micro-estimate" data-date="${k}" ${microBusy ? 'disabled' : ''}>✦ ${microBusy ? L2('Estimating…', 'Odhaduji…') : L2(`Estimate ${miss} food${miss === 1 ? '' : 's'}`, `Odhadnout ${miss} ${plCs(miss, 'jídlo', 'jídla', 'jídel')}`)}</button>` : '';
-  const group = kind => NUTRIENTS.filter(n => n.kind === kind).map(n => microRow(n, t.sum[n.id])).join('');
+  const shown = microAll ? goals : goals.slice(0, 6), hidden = goals.length - shown.length;
+  const ideas = t.known ? microIdeas(t.sum) : [];
+  const ideasHtml = !t.known ? '' : ideas.length
+    ? `<div class="mi-ideas"><div class="mi-it">💡 ${L2('Eat to fill the gaps', 'Co sníst na doplnění')}</div><div class="mi-iv">${ideas.map(x => `<button type="button" class="mi-idea" data-action="micro-food" data-i="${x.i}"><b>${L2(x.f.en, x.f.cs)}</b><small>${x.fills.map(id => MICRO_SHORT[id]).join(' · ')}</small></button>`).join('')}</div></div>`
+    : `<p class="mi-good small">✓ ${L2('Vitamins and minerals are well covered today.', 'Vitamíny a minerály máš dnes dobře pokryté.')}</p>`;
   const body = !es.length
     ? `<p class="small muted" style="margin:0">${L2('Log some food first.', 'Nejdřív zapiš nějaké jídlo.')}</p>`
     : `${microBusy ? skeletonRows(2) : ''}
       ${microErr ? `<p class="small" style="color:var(--bad);margin:0">⚠ ${esc(microErr)}</p>` : ''}
       ${btn}
-      ${t.known ? `${t.known < t.count ? `<p class="small mi-part">${L2(`Counts only ${t.known} of ${t.count} entries, so the real totals are higher.`, `Započítáno jen ${t.known} z ${t.count} záznamů, skutečné součty jsou vyšší.`)}</p>` : ''}
-        <div class="fr-group">${L2('Vitamins, minerals & fibre', 'Vitamíny, minerály a vláknina')}</div><div class="mi-list">${group('goal')}</div>
-        <div class="fr-group">${L2('Keep under', 'Nepřekračuj')}</div><div class="mi-list">${group('limit')}</div>` : ''}
-      <div class="fr-group">${L2('By food', 'Podle jídla')}</div><div class="mi-foods">${es.map(microFood).join('')}</div>
-      <p class="small muted" style="margin:0">${L2('Rough AI estimates from typical food values, not a lab result. Compared with the EU reference amounts for adults; your needs may differ. Each food is estimated once, then remembered.', 'Hrubé odhady AI z běžných hodnot potravin, ne laboratorní výsledek. Porovnáno s referenčními hodnotami EU pro dospělé; tvoje potřeby se mohou lišit. Každé jídlo se odhadne jednou a pak se pamatuje.')}</p>`;
+      ${t.known ? `${t.known < t.count ? `<p class="small mi-part">${L2(`Only ${t.known} of ${t.count} foods counted so far.`, `Zatím započítáno jen ${t.known} z ${t.count} jídel.`)}</p>` : ''}
+        <div class="mi-list">${shown.map(n => microRow(n, t.sum[n.id], microAll)).join('')}</div>
+        <div class="mi-sep">${L2('Keep under', 'Nepřekračuj')}</div><div class="mi-list">${limits.map(n => microRow(n, t.sum[n.id], microAll)).join('')}</div>
+        ${ideasHtml}` : ''}
+      <button type="button" class="mi-more" data-action="micro-all">${microAll ? L2('Show less', 'Zobrazit méně') : `${hidden && t.known ? L2(`+ ${hidden} more`, `+ ${hidden} další`) + ' · ' : ''}${L2('amounts & by food', 'množství a podle jídla')}`}</button>
+      ${microAll ? `<div class="fr-group">${L2('By food', 'Podle jídla')}</div><div class="mi-foods">${es.map(microFood).join('')}</div>
+        <p class="small muted" style="margin:0">${L2('Rough AI estimates compared with EU adult reference amounts.', 'Hrubé odhady AI v porovnání s referenčními hodnotami EU pro dospělé.')}</p>` : ''}`;
+  const hint = !t.known ? '' : [low && L2(`${low} low`, `${low} málo`), over && L2(`${over} over`, `${over} přes`)].filter(Boolean).join(' · ') || '✓';
   return `<details class="card fold no-tr micro-card" ${microOpen || isWide() ? 'open' : ''}>
-    <summary><h2>${L2('Vitamins & nutrients', 'Vitamíny a živiny')}</h2><span class="small muted">${t.known ? L2('estimates', 'odhady') : ''}</span><span class="spacer"></span>${icon('right', 'chev')}</summary>
+    <summary><h2>${L2('Vitamins & nutrients', 'Vitamíny a živiny')}</h2><span class="small mi-hint ${over ? 'bad' : ''}">${hint}</span><span class="spacer"></span>${icon('right', 'chev')}</summary>
     <div class="fold-body micro-body">${body}</div></details>`;
 }
 // Remember whether the card is open, because the page is redrawn after every change.
@@ -143,4 +198,12 @@ document.addEventListener('toggle', e => { if (e.target.classList?.contains('mic
 Object.assign(actions, {
   'micro-estimate': d => estimateMicros(d.date),
   'micro-redo': d => { const e = dayEntries(foodDate).find(x => microKey(x) === d.key && x.grams > 0); if (e) estimateMicros(foodDate, e); },
+  'micro-all': () => { microAll = !microAll; render(); },
+  'micro-food': d => { // a suggested food: Basic foods when it is there, otherwise a product search
+    const f = MICRO_FOODS[+d.i];
+    if (!f) return;
+    openAddFood(foodDate);
+    if (f.basic) { addCtx.q = f.basic; renderAdd(); }
+    else { addCtx.tab = 'search'; addCtx.sq = L2(f.en, f.cs); renderAdd(); runSearch(); }
+  },
 });
