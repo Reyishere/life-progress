@@ -128,7 +128,7 @@ function wkResultHtml() {
 }
 function wkRender() {
   const d = $('#modal'), st = wk.step, perDay = Math.round(wk.days.reduce((t, _, i) => t + wkDayKcal(i), 0) / 7);
-  d.dataset.wk = '1';
+  delete d.dataset.ks; d.dataset.wk = '1';
   d.innerHTML = `<div class="form no-tr wk-sheet">
     <h2>✦ ${L2('Calories from my week', 'Kalorie podle mého týdne')}</h2>
     ${st === 'week' ? `<p class="small muted" style="margin:0">${L2('Tap a day and pick what you do. Leave rest days empty.', 'Klepni na den a vyber, co děláš. Dny volna nech prázdné.')}</p>` : ''}
@@ -184,7 +184,7 @@ $('#modal').addEventListener('click', e => {
   }
   wkRender();
 });
-$('#modal').addEventListener('close', () => { delete $('#modal').dataset.wk; });
+$('#modal').addEventListener('close', () => { if (!$('#modal').open) delete $('#modal').dataset.wk; }); // (ignore if reopened meanwhile)
 actions['week-plan'] = () => weekPlanOpen();
 
 /* ---------- Daily calories: change the goal quickly ---------- */
@@ -212,7 +212,7 @@ function kcalSheet() {
     const k = Math.round(Math.max(r < 0 ? ksFloor() : 0, burn + r * KCAL_PER_KG / 7) / 10) * 10;
     return `<button type="button" class="ks-chip" data-ks="rate" data-r="${r}" data-k="${k}"><b>${r ? `${r < 0 ? '−' : '+'}${kgNum(r)}` : L2('Keep', 'Udržet')}</b><small class="num">${fmtKcal(k)}</small></button>`;
   }).join('') : '';
-  d.dataset.ks = '1';
+  delete d.dataset.wk; d.dataset.ks = '1';
   d.innerHTML = `<div class="form no-tr ks-sheet">
     <h2>🎯 ${L2('Daily calories', 'Denní kalorie')}</h2>
     <div class="ks-num"><button type="button" class="ks-pm" data-ks="minus" aria-label="−50">−</button>
@@ -262,5 +262,5 @@ $('#modal').addEventListener('click', e => {
     toast(L2(`Goal: ${fmtKcal(ks.kcal)} kcal per day`, `Cíl: ${fmtKcal(ks.kcal)} kcal denně`));
   }
 });
-$('#modal').addEventListener('close', () => { delete $('#modal').dataset.ks; });
+$('#modal').addEventListener('close', () => { if (!$('#modal').open) delete $('#modal').dataset.ks; });
 actions['kcal-goal'] = () => kcalSheet();
