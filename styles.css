@@ -1215,28 +1215,60 @@ html, body { overflow-x: clip; }
 .hc-actions { flex-wrap: wrap; }
 .hc-actions .btn { white-space: nowrap; }
 
-/* Calories from my week (coach) */
-.wp-sheet { display: flex; flex-direction: column; gap: 12px; }
-.wp-chat { display: flex; flex-direction: column; gap: 8px; max-height: 42vh; overflow-y: auto; }
-.wp-chat:empty { display: none; }
-.wp-chat .msg { max-width: 92%; font-size: .92rem; }
-.wp-in { display: flex; gap: 8px; align-items: flex-end; }
-.wp-in textarea { flex: 1; min-width: 0; resize: none; }
-.wp-result { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 16px; border: 1px solid rgba(163, 255, 94, .25); background: rgba(163, 255, 94, .05); }
-.wp-big { display: flex; align-items: baseline; gap: 8px; }
-.wp-big b { font-size: 2rem; letter-spacing: -.02em; color: #a3ff5e; }
-.wp-big span { color: var(--muted); }
+/* Calories from my week: week list with burn bars, sport tray, quick questions */
+.wk-sheet { display: flex; flex-direction: column; gap: 12px; }
+.wk-list { display: flex; flex-direction: column; gap: 4px; }
+.wk-row { display: grid; grid-template-columns: 34px auto minmax(0, 1fr) 54px 46px; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border-radius: 14px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font: inherit; font-size: .9rem; text-align: left; position: relative; }
+button.wk-row { cursor: pointer; }
+.wk-row.on { border-color: var(--accent); background: var(--accent-soft); }
+.wk-row.ask { border-color: var(--warn); }
+.wk-dn { font-weight: 600; color: var(--muted); font-size: .8rem; }
+.wk-ics { display: flex; }
+.wk-ic { width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 15px; background: color-mix(in srgb, var(--c) 18%, transparent); border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); }
+.wk-ic + .wk-ic { margin-left: -8px; }
+.wk-ic.wk-rest { background: var(--panel-2); border-color: var(--border); opacity: .6; font-size: 13px; }
+.wk-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-bar { height: 6px; border-radius: 3px; background: var(--panel-2); overflow: hidden; }
+.wk-bar i { display: block; height: 100%; border-radius: 3px; }
+.wk-kc { font-size: .78rem; color: var(--muted); text-align: right; }
+.wk-qm { position: absolute; right: -6px; top: -6px; width: 18px; height: 18px; border-radius: 50%; background: var(--warn); color: #0a0b10; font-size: .7rem; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.wk-ed { display: flex; flex-direction: column; gap: 8px; padding: 10px; margin: 0 0 6px; border-radius: 14px; background: var(--panel-2); }
+.wk-sess, .wk-chips, .wk-copy { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.wk-sess .chip-btn { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.wk-x { border: 0; background: none; color: inherit; font-size: 1.1rem; line-height: 1; padding: 0 0 0 4px; cursor: pointer; opacity: .7; }
+.wk-chips .chip-btn, .wk-copy .chip-btn { padding: 5px 10px; font-size: .8rem; }
+.wk-mins { display: grid; grid-template-columns: auto repeat(6, minmax(0, 1fr)); gap: 5px; align-items: center; }
+.wk-mins .chip-btn { padding: 6px 0; text-align: center; font-size: .85rem; }
+.wk-tray { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.wk-pick { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 2px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font: inherit; cursor: pointer; min-width: 0; }
+.wk-pick span { width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 18px; background: color-mix(in srgb, var(--c) 18%, transparent); }
+.wk-pick small { font-size: .68rem; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-pick:active { transform: scale(.96); }
+.wk-sum { margin: 0; text-align: center; } .wk-sum b { color: var(--text); }
+.wk-q { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 16px; border: 1px solid rgba(255, 179, 65, .35); background: var(--warn-soft); }
+.wk-qh { display: flex; justify-content: space-between; align-items: center; font-size: .78rem; color: var(--warn); font-weight: 600; }
+.wk-qh .btn { padding: 4px 8px; }
+.wk-opts { display: flex; flex-direction: column; gap: 6px; }
+.wk-opt { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel-solid, var(--panel)); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.wk-opt b { font-weight: 600; } .wk-opt small { color: var(--muted); font-size: .75rem; text-align: right; }
+.wk-opt.on { border-color: var(--accent); background: var(--accent-soft); }
+.wk-body { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.wk-body input { width: 100%; }
+.wk-res { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px; border-radius: 16px; border: 1px solid rgba(255, 138, 61, .3); background: rgba(255, 138, 61, .06); text-align: center; }
+.wk-big { display: flex; align-items: baseline; gap: 8px; }
+.wk-big b { font-size: 2.4rem; letter-spacing: -.02em; line-height: 1.1; color: #ff8a3d; }
+.wk-big span { color: var(--muted); }
+.wk-res .ks-chips { max-width: 100%; }
+.wk-how { width: 100%; text-align: left; } .wk-how summary { cursor: pointer; color: var(--muted); text-align: center; }
+.wk-how .wp-rows { margin-top: 8px; }
 .wp-macros { color: var(--muted); } .wp-macros b { color: var(--text); }
 .wp-rows { display: flex; flex-direction: column; gap: 5px; }
 .wp-r { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); }
 .wp-r b { color: var(--text); font-weight: 600; white-space: nowrap; }
-.wp-r.wp-sess { padding-left: 10px; font-size: .95em; }
 .wp-r.wp-sum { padding-top: 6px; border-top: 1px solid var(--border); color: var(--text); }
 .wp-entry { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 12px 14px; border-radius: 14px; border: 1px solid rgba(163, 255, 94, .3); background: rgba(163, 255, 94, .06); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .wp-entry b { font-weight: 600; color: #a3ff5e; }
-.wp-sheet .form-actions { flex-wrap: wrap; }
-.wp-sheet .form-actions .btn { white-space: nowrap; }
-.wp-sheet .form-actions [data-wp="use"] { flex: 1 1 100%; order: -1; }
+.wk-sheet .form-actions .btn { white-space: nowrap; }
 
 /* Daily calories editor and the buttons under the Food counter */
 .mc-tools { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }

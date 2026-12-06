@@ -185,7 +185,7 @@ function targetsForm() {
        { name: 'age', label: 'Age', type: 'number', value: p.age ?? '' }],
       [{ name: 'height', label: 'Height (cm)', type: 'number', value: p.height ?? '' },
        { name: 'weight', label: 'Weight (kg)', type: 'number', value: latestWeight() ?? p.weight ?? '' }],
-      { name: 'activity', label: 'Activity level', type: 'select', options: [...(p.week && !ACTIVITY.some(([v]) => v === +p.activity) ? [{ value: String(p.activity), label: L2(`From my week with the coach (×${p.activity})`, `Podle mého týdne s koučem (×${p.activity})`), selected: true }] : []), ...ACTIVITY.map(([v, l]) => ({ value: String(v), label: l, selected: +p.activity === v || (!p.activity && v === 1.375) }))] },
+      { name: 'activity', label: 'Activity level', type: 'select', options: [...(p.week && !ACTIVITY.some(([v]) => v === +p.activity) ? [{ value: String(p.activity), label: L2(`From my week (×${p.activity})`, `Podle mého týdne (×${p.activity})`), selected: true }] : []), ...ACTIVITY.map(([v, l]) => ({ value: String(v), label: l, selected: +p.activity === v || (!p.activity && v === 1.375) }))] },
       { name: 'rate', label: L2('Goal', 'Cíl'), type: 'select', options: GOAL_RATES.map(([r, en, cs]) => ({ value: String(r), selected: goalRate(p) === r,
         label: L2(en, cs) + (r ? ` · ${r < 0 ? '−' : '+'}${kgNum(r)} ${L2('kg per week', 'kg týdně')}` : '') })) },
     ],
