@@ -62,6 +62,7 @@ function normalize(s) {
     meta: { createdAt: dkey(), lastBackup: null, lastPhotoBackup: null, ...(s.meta || {}) },
     activity: { sleep: {}, steps: {}, cardio: {}, goals: {}, ...(s.activity || {}) },
     coachMemory: Array.isArray(s.coachMemory) ? s.coachMemory : [],
+    coachChats: Array.isArray(s.coachChats) ? s.coachChats : [], // saved earlier coach chats, newest first
     reports: s.reports && typeof s.reports === 'object' ? s.reports : {},
     nutrition: {
       profile: null, targets: null, foods: [], meals: [], log: {}, weight: {}, water: {}, waterGoal: null,

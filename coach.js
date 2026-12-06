@@ -128,6 +128,9 @@ How to coach:
 - If the data is thin, say what would help to track and still give your best advice.
 - Keep replies short and scannable: around 150–250 words unless the user asks for more. Use short paragraphs, bullet points and **bold** for key points. No tables.
 - Ask at most one follow-up question, and only when it genuinely helps.
+- Buttons: when you suggest a specific food or meal the user could eat today, add one line per item, exactly like this (name | grams | kcal | protein g | carbs g | fat g), and the app shows a "Log" button for it:
+[[log|Chicken rice bowl|450|640|52|70|14]]
+  When you suggest a new daily calorie target, add one line like [[goal|2050]] and the app shows an "Apply" button. Use these only for concrete suggestions (at most 3 per answer) with realistic numbers, each on its own line, and still mention the item in your text.
 - You are not a doctor or therapist. If the user mentions serious distress, self-harm, or a medical issue, respond with care and encourage them to reach out to a professional or someone they trust.`;
 
 /* ---------- Calling Claude ---------- */
@@ -254,19 +257,9 @@ async function sendToCoach(text) {
   text = text.trim();
   if (!text || coachPending) return;
   if (!getKey()) { coachSettings(); return; }
-  let c = coachState();
+  const c = coachState();
   const ctl = coachCtl = new AbortController();
-  // A chat from an earlier day: remember its key points, then start fresh with today's data.
-  if (c.messages.length && c.started && c.started < dkey()) {
-    const old = c.messages;
-    state.coach = { messages: [], snapshot: '', started: '' };
-    c = coachState();
-    coachPending = { text: '' }; render();
-    await rememberChat(old, ctl.signal); // so the new chat already knows yesterday's key points
-    coachPending = null;
-    if (ctl.signal.aborted) { coachDraft = text; render(); return; }
-  }
-  if (!c.messages.length) { c.snapshot = buildSnapshot(); c.memory = memoryText(); c.started = dkey(); }
+  if (!c.messages.length) { c.snapshot = buildSnapshot(); c.memory = memoryText(); c.started = dkey(); c.id = uid(); }
   c.messages.push({ role: 'user', content: text, date: dkey() });
   coachPending = { text: '' };
   coachError = '';
@@ -286,7 +279,7 @@ async function sendToCoach(text) {
         if (!raf) raf = setTimeout(() => {
           raf = 0;
           const el = $('#coach-pending');
-          if (el && coachPending) { el.innerHTML = renderMd(coachPending.text) || '<span class="typing-dots"><i></i><i></i><i></i></span>'; chatFollow(); }
+          if (el && coachPending) { el.innerHTML = coachPendingHtml(coachPending.text) || '<span class="typing-dots"><i></i><i></i><i></i></span>'; chatFollow(); }
         }, 50);
       },
     });
@@ -521,20 +514,89 @@ views.report.after = () => {
 };
 
 /* ---------- Coach page ---------- */
+// Home screen (orb, today line, shortcut tiles) when no chat is open; ☰ opens the sidebar with saved chats.
+// The open chat stays while you use the app; when the app is closed, or left for 5+ minutes, it is saved
+// to the sidebar and the next visit starts on the home screen.
+let coachMenu = false;
+const COACH_TILES = [
+  ['🍽', 'What should I eat today?', 'Co mám dnes jíst?', 'Based on what I have eaten today, my targets and my training, what should I eat for the rest of today? Give me 2–3 concrete options.', 'Podle toho, co jsem dnes snědl, mých cílů a tréninku: co mám jíst zbytek dne? Dej mi 2–3 konkrétní možnosti.'],
+  ['📋', 'Review my week', 'Zhodnoť můj týden', 'Review my last week. What went well, what didn’t, and what should I change next week?', 'Zhodnoť můj poslední týden. Co se povedlo, co ne a co mám příští týden změnit?'],
+  ['🎯', 'Change my calorie goal', 'Změnit cíl kalorií', null, null],
+  ['😊', 'What affects my mood?', 'Co ovlivňuje moji náladu?', 'What seems to affect my mood the most, based on my habits, goals and check-ins? What could I do about it?', 'Co podle mých návyků, cílů a záznamů nejvíc ovlivňuje moji náladu? Co s tím můžu dělat?'],
+];
+function coachChatTitle(msgs) {
+  const t = String(msgs.find(m => m.role === 'user')?.content || '').replace(/\s+/g, ' ').trim();
+  return t.length > 44 ? t.slice(0, 42).trimEnd() + '…' : t || 'Chat';
+}
+// Saves the open chat to the sidebar (if the coach answered at least once) and empties the screen.
+function coachArchive() {
+  if (coachPending) return false;
+  const c = coachState();
+  if (c.messages.some(m => m.role === 'assistant')) {
+    const id = c.id || uid(), n = c.messages.length, learn = n > (c.remembered || 0) ? c.messages.slice(c.remembered || 0) : null;
+    state.coachChats = [{ ...c, id, title: c.title || coachChatTitle(c.messages), updated: Date.now(), remembered: n }, ...(state.coachChats || []).filter(x => x.id !== id)].slice(0, 60);
+    if (learn && getKey()) rememberChat(learn).catch(() => {}); // the coach keeps the key points (in the background)
+  }
+  state.coach = { messages: [], snapshot: '', started: '' }; coachError = '';
+  save();
+  return true;
+}
+// Action lines the coach writes: [[log|name|grams|kcal|protein|carbs|fat]] and [[goal|kcal]]
+const ACT_RE = /^\s*\[\[(log|goal)\|([^\]\n]*)\]\]\s*$/;
+function coachActs(text) {
+  const acts = [];
+  const rest = String(text).split('\n').map(line => {
+    const m = line.match(ACT_RE);
+    if (!m) return line;
+    const f = m[2].split('|').map(x => x.trim());
+    if (m[1] === 'log' && f[0] && +f[2] > 0) acts.push({ k: 'log', name: f[0].slice(0, 60), grams: Math.round(+f[1] || 0), kcal: Math.round(+f[2]), protein: Math.round(+f[3] || 0), carbs: Math.round(+f[4] || 0), fat: Math.round(+f[5] || 0) });
+    else if (m[1] === 'goal' && +f[0] >= 1000 && +f[0] <= 5000) acts.push({ k: 'goal', kcal: Math.round(+f[0] / 10) * 10 });
+    else return '';
+    return `@@ACT${acts.length - 1}@@`;
+  }).join('\n');
+  return { acts, rest };
+}
+function coachMsgHtml(text, mi, done = {}) {
+  const { acts, rest } = coachActs(text);
+  return renderMd(rest).replace(/<p>@@ACT(\d+)@@<\/p>/g, (_, i) => {
+    const a = acts[+i], ok = done[i];
+    const what = a.k === 'log'
+      ? `<b>${esc(a.name)}</b><small><span class="num">${fmtKcal(a.kcal)}</span> kcal · <span class="num">${a.protein}</span> g ${L2('protein', 'bílkovin')}${a.grams ? ` · <span class="num">${a.grams}</span> g` : ''}</small>`
+      : `<b>${L2('Daily goal', 'Denní cíl')} <span class="num">${fmtKcal(a.kcal)}</span> kcal</b><small>${L2('replaces your calorie target', 'nahradí tvůj cíl kalorií')}</small>`;
+    const btn = mi == null ? '' : ok ? `<span class="ca-done">✓ ${a.k === 'log' ? L2('Logged', 'Zapsáno') : L2('Applied', 'Nastaveno')}</span>`
+      : `<button type="button" class="ca-btn" data-action="coach-act" data-m="${mi}" data-i="${i}">${a.k === 'log' ? L2('+ Log', '+ Zapsat') : L2('Apply', 'Nastavit')}</button>`;
+    return `<div class="ca-card no-tr${ok ? ' done' : ''}"><span class="ca-ic">${a.k === 'log' ? '🍽' : '🎯'}</span><span class="ca-what">${what}</span>${btn}</div>`;
+  }).replace(/<p>@@ACT\d+@@<\/p>/g, '');
+}
+const coachPendingHtml = t => renderMd(t.split('\n').filter(l => !/^\s*\[\[/.test(l)).join('\n'));
+function coachDrawer() {
+  const chats = state.coachChats || [], sp = spendThisMonth(), today = dkey(), week = dkey(addDays(new Date(), -6));
+  const groups = [[L2('Today', 'Dnes'), c => (c.started || '') >= today], [L2('This week', 'Tento týden'), c => (c.started || '') >= week], [L2('Earlier', 'Dříve'), () => true]];
+  const used = new Set();
+  const list = groups.map(([label, fits]) => {
+    const items = chats.filter(c => !used.has(c.id) && fits(c));
+    items.forEach(c => used.add(c.id));
+    return items.length ? `<div class="cd-sec">${label}</div>${items.map(c => `<div class="cd-row"><button type="button" class="cd-chat" data-action="coach-open" data-id="${esc(c.id)}">💬 <span>${esc(c.title || 'Chat')}</span></button><button type="button" class="cd-x" data-action="coach-del" data-id="${esc(c.id)}" aria-label="${L2('Delete', 'Smazat')}">×</button></div>`).join('')}` : '';
+  }).join('');
+  return `<div class="cd-dim" data-action="coach-menu"></div>
+  <aside class="cd no-tr" aria-label="${L2('Coach chats', 'Chaty s koučem')}">
+    <div class="cd-head"><b>✦ ${L2('Coach', 'Kouč')}</b><span class="cd-pill">${fmtUsd(sp.usd)} ${L2('this month', 'tento měsíc')}</span></div>
+    <button type="button" class="cd-new" data-action="coach-new">＋ ${L2('New chat', 'Nový chat')}</button>
+    <div class="cd-list">${list || `<p class="small muted" style="margin:8px 4px">${L2('Your chats are saved here when you close the app or start a new one.', 'Tvoje chaty se sem uloží, když zavřeš aplikaci nebo začneš nový.')}</p>`}</div>
+    <div class="cd-sec">${L2('More', 'Další')}</div>
+    <a class="cd-link" href="#report" data-action="coach-menu-go">📅 ${L2('Monthly reports', 'Měsíční reporty')}</a>
+    <button type="button" class="cd-link" data-action="coach-settings">🧠 ${L2('What the coach remembers', 'Co si kouč pamatuje')} <span class="muted">${state.coachMemory.length}</span></button>
+    <button type="button" class="cd-link" data-action="coach-settings">⚙ ${L2('Coach settings', 'Nastavení kouče')}</button>
+  </aside>`;
+}
 views.coach = () => {
   const hasKey = !!getKey();
   const c = coachState();
-  const model = currentModel(), sp = spendThisMonth(), cfg = aiCfg();
-  const head = `<div class="page-head">
-    <div><h1>AI Coach</h1><p>Personal advice based on your goals, habits, moods and reviews.</p></div>
-    <div class="row">
-      ${c.messages.length ? '<button class="btn sm" data-action="coach-new">＋ New chat</button>' : ''}
-      <a class="btn sm" href="#report">📅 Report</a>
-      <button class="btn sm" data-action="coach-settings">⚙ Settings</button>
-    </div>
-  </div>`;
+  const model = currentModel(), sp = spendThisMonth();
 
-  if (!hasKey) return head + `
+  if (!hasKey) return `<div class="page-head">
+    <div><h1>AI Coach</h1><p>Personal advice based on your goals, habits, moods and reviews.</p></div>
+  </div>
   <div class="card stack" style="max-width:720px">
     <h2>Set up your coach</h2>
     <p style="margin:0">The coach uses Claude, Anthropic’s AI, through your own API key. You pay Anthropic directly per message, usually a few cents, and you control the limit.</p>
@@ -548,29 +610,37 @@ views.coach = () => {
     <p class="small muted" style="margin:0">Your key is saved only in this browser and is never included in backups. Each time you ask the coach something, a summary of your data is sent to Anthropic to generate the answer. Journal text is only included if you turn it on.</p>
   </div>`;
 
+  const inChat = c.messages.length || coachPending;
+  const top = `<div class="coach-top no-tr">
+    <button type="button" class="ct-btn" data-action="coach-menu" aria-label="${L2('Chats', 'Chaty')}">☰</button>
+    ${inChat ? `<b class="ct-title">${esc(c.title || coachChatTitle(c.messages))}</b>` : `<span class="ct-pill">✦ ${esc(model.name)} · ${fmtUsd(sp.usd)}</span>`}
+    <button type="button" class="ct-btn" data-action="coach-new" aria-label="${L2('New chat', 'Nový chat')}" ${inChat ? '' : 'style="visibility:hidden"'}>＋</button>
+  </div>`;
   const av = '<span class="ai-av" aria-hidden="true">✦</span>';
-  const bubbles = c.messages.map(m => m.role === 'user'
+  const bubbles = c.messages.map((m, i) => m.role === 'user'
     ? `<div class="msg-row me"><div class="msg user">${esc(m.content).replace(/\n/g, '<br>')}</div></div>`
-    : `<div class="msg-row ai">${av}<div class="msg assistant md">${renderMd(textOf(m.content))}</div></div>`).join('');
-  const pending = coachPending ? `<div class="msg-row ai">${av}<div class="msg assistant md" id="coach-pending">${renderMd(coachPending.text) || '<span class="typing-dots"><i></i><i></i><i></i></span>'}</div></div>` : '';
-  const empty = !c.messages.length && !coachPending ? `<div class="chat-hello">
-      <div class="hello-av">✦</div>
-      <h2>Hi! I’m your coach.</h2>
-      <p class="muted">I can see your goals, habits, moods, food and sleep. Ask me anything, or start here:</p>
-      <div class="starter-grid">${STARTERS.map(([i, l], idx) => `<button class="starter" data-action="coach-starter" data-id="${idx}"><span class="st-e">${i}</span><span>${esc(l)}</span></button>`).join('')}</div>
-    </div>` : '';
-
-  return head + `
-  <div class="chat-meta small muted"><span>✦ ${esc(model.name)}</span><span>${fmtUsd(sp.usd)} this month</span><span>🧠 ${state.coachMemory.length} memories</span><span>journal ${cfg.includeJournal ? 'shared' : 'not shared'}</span></div>
-  <div class="coach-tools no-tr"><button type="button" class="chip-btn" data-action="kcal-goal">🎯 ${L2('Calorie goal', 'Cíl kalorií')}</button></div>
-  <div class="chat" id="chat">${empty}${bubbles}${pending}
+    : `<div class="msg-row ai">${av}<div class="msg assistant md">${coachMsgHtml(textOf(m.content), i, m.acts)}</div></div>`).join('');
+  const pending = coachPending ? `<div class="msg-row ai">${av}<div class="msg assistant md" id="coach-pending">${coachPendingHtml(coachPending.text) || '<span class="typing-dots"><i></i><i></i><i></i></span>'}</div></div>` : '';
+  let home = '';
+  if (!inChat) {
+    const t = nut().targets, eaten = dayTotals(dkey()).kcal, st = stepsOn(dkey());
+    const bits = [t?.kcal ? `<span><b class="num" style="color:#ff8a3d">${fmtKcal(Math.max(0, t.kcal - eaten))}</b> ${L2('kcal left', 'kcal zbývá')}</span>` : '',
+      `<span><b class="num">${fmtKcal(st || 0)}</b>/${fmtKcal(stepsGoal())} ${L2('steps', 'kroků')}</span>`].filter(Boolean).join('');
+    home = `<div class="coach-home no-tr">
+      <div class="ch-hero"><div class="ch-orb">✦</div><h2>${L2('What’s on your mind?', 'S čím ti pomůžu?')}</h2><div class="ch-today">${bits}</div></div>
+      <div class="ch-tiles">${COACH_TILES.map(([ic, en, cs], i) => `<button type="button" class="ch-tile" data-action="coach-tile" data-id="${i}"><span>${ic}</span>${L2(en, cs)}</button>`).join('')}</div>
+    </div>`;
+  }
+  return top + home + `
+  <div class="chat" id="chat">${bubbles}${pending}
     ${coachError ? `<div class="msg error">⚠ ${esc(coachError)}</div>` : ''}
   </div>
   <form id="coach-form" class="chat-bar ${coachPending ? 'busy' : ''}">
-    <textarea id="coach-input" rows="1" placeholder="Message your coach…" ${coachPending ? 'disabled' : ''}>${esc(coachDraft)}</textarea>
+    <textarea id="coach-input" rows="1" placeholder="${inChat ? 'Message your coach…' : L2('Ask anything…', 'Zeptej se na cokoli…')}" ${coachPending ? 'disabled' : ''}>${esc(coachDraft)}</textarea>
     ${coachPending ? `<button type="button" class="send-btn stop" data-action="coach-stop" aria-label="Stop"><i class="stop-sq"></i></button>`
       : `<button type="submit" class="send-btn" aria-label="Send" ${coachDraft.trim() ? '' : 'disabled'}>${icon('send')}</button>`}
-  </form>`;
+  </form>
+  ${coachMenu ? coachDrawer() : ''}`;
 };
 views.coach.after = () => {
   const form = $('#coach-form');
@@ -649,21 +719,62 @@ function reviewAiCard(wk) {
 
 /* ---------- Actions ---------- */
 Object.assign(actions, {
-  'coach-settings': () => coachSettings(),
-  'coach-starter': d => sendToCoach(tr(STARTERS[+d.id][2])),
+  'coach-settings': () => { if (coachMenu) { coachMenu = false; render(); } coachSettings(); },
+  'coach-tile': d => {
+    const t = COACH_TILES[+d.id];
+    if (!t[3]) { actions['kcal-goal'](); return; }
+    const fresh = !coachState().messages.length;
+    sendToCoach(L2(t[3], t[4])); // adds your message right away, then waits for the answer
+    if (fresh && state.coach.messages.length) state.coach.title = L2(t[1], t[2]);
+  },
   'coach-stop': () => coachCtl?.abort(),
   'review-stop': () => reviewCtl?.abort(),
-  'coach-new': async () => {
+  'coach-menu': () => { coachMenu = !coachMenu; render(); },
+  'coach-menu-go': () => { coachMenu = false; },
+  'coach-new': () => { if (coachPending) return; coachMenu = false; coachArchive(); coachDraft = ''; render(); window.scrollTo(0, 0); },
+  'coach-open': d => {
     if (coachPending) return;
-    if (!confirm('Start a new chat? The coach will remember the key points of this one, and the new chat uses your latest data.')) return;
-    const old = coachState().messages;
-    state.coach = { messages: [], snapshot: '', started: '' }; coachError = '';
-    coachPending = { text: '' }; commit();
-    coachCtl = new AbortController();
-    await rememberChat(old, coachCtl.signal);
-    coachPending = null; render();
+    const ch = (state.coachChats || []).find(x => x.id === d.id);
+    if (!ch) return;
+    coachArchive();
+    state.coachChats = state.coachChats.filter(x => x.id !== ch.id);
+    state.coach = ch; coachMenu = false; coachError = '';
+    commit(); setTimeout(scrollChat, 0);
+  },
+  'coach-del': d => {
+    const ch = (state.coachChats || []).find(x => x.id === d.id);
+    if (!ch || !confirm(L2(`Delete the chat “${ch.title}”? What the coach remembers from it stays.`, `Smazat chat „${ch.title}“? Co si z něj kouč pamatuje, zůstane.`))) return;
+    state.coachChats = state.coachChats.filter(x => x.id !== d.id); commit();
+  },
+  'coach-act': d => {
+    const m = coachState().messages[+d.m];
+    if (!m || m.role !== 'assistant') return;
+    const a = coachActs(textOf(m.content)).acts[+d.i];
+    if (!a || m.acts?.[d.i]) return;
+    if (a.k === 'log') {
+      logRaw({ name: a.name, grams: a.grams || 0, kcal: a.kcal, protein: a.protein, carbs: a.carbs, fat: a.fat }, defaultMeal(), dkey());
+      toast(L2(`Logged: ${a.name} · ${fmtKcal(a.kcal)} kcal`, `Zapsáno: ${a.name} · ${fmtKcal(a.kcal)} kcal`));
+    } else {
+      const n = nut();
+      n.targets = { ...(n.targets || {}), kcal: a.kcal, ...ksMacros(a.kcal) };
+      toast(L2(`Goal: ${fmtKcal(a.kcal)} kcal per day`, `Cíl: ${fmtKcal(a.kcal)} kcal denně`));
+    }
+    (m.acts ||= {})[d.i] = 1;
+    commit();
   },
   'report-open': d => { reportMonth = d.id; location.hash = '#report'; },
   'report-gen': d => generateReport(d.id),
   'review-ai': d => { if (!reviewAiBusy) reviewFeedback(d.date); },
 });
+
+// A fresh start of the app saves the open chat to the sidebar; so does coming back after 5+ minutes away.
+if (state.coach?.messages?.length) coachArchive();
+(() => {
+  let away = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { away = Date.now(); return; }
+    if (away && Date.now() - away > 5 * 60e3 && !coachPending && coachState().messages.length) { coachArchive(); coachMenu = false; if (route() === 'coach') render(); }
+    away = 0;
+  });
+  window.addEventListener('hashchange', () => { if (coachMenu) coachMenu = false; });
+})();
