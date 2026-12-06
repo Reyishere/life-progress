@@ -44,7 +44,7 @@ function weekStrip(page) {
 }
 
 // Swipe left/right anywhere on a main page (except on things that scroll sideways) to go to the next one in the menu.
-const SWIPE_PAGES = ['today', 'food', 'coach', 'progress', 'more'];
+const SWIPE_PAGES = ['today', 'food', 'coach', 'you'];
 let pageAnim = ''; // 'next' / 'prev': which side the new page slides in from
 (() => {
   let sx = 0, sy = 0, st = 0, tracking = false;
@@ -125,38 +125,43 @@ function recentFoods(limit = 6) {
   }
   return out;
 }
-let sheetDate = null;
-function openAddSheet(date) {
-  const d = $('#modal');
-  if (d.open) d.close();
-  addCtx = null;
-  sheetDate = date;
+let sheetDate = null, sheetMeal = null;
+// Which meal the sheet adds to: picked by the time of day, or chosen with the meal chips at the top.
+const sheetMealMode = () => (sheetMeal && sheetMeal !== defaultMeal() ? sheetMeal : 'auto');
+function addSheetHtml(date) {
   const recents = recentFoods();
-  const tiles = [
-    ['sheet-search', 'search', 'Search', 'Find any food'],
-    canScan() ? ['sheet-scan', 'scan', 'Scan', 'Barcode'] : null,
-    ['sheet-photo', 'camera', 'Photo', 'AI guesses the meal'],
-    ['sheet-label', 'label', 'Label', 'Read the nutrition table'],
+  const opts = [
+    ['sheet-photo', 'camera', '#ff8a3d', L2('Photo of meal', 'Fotka jídla'), L2('AI guesses the kcal', 'AI odhadne kalorie')],
+    canScan() ? ['sheet-scan', 'scan', '#3dd9ff', L2('Barcode', 'Čárový kód'), L2('Scan a package', 'Naskenuj obal')] : null,
+    ['sheet-label', 'label', '#8b87f7', L2('Nutrition label', 'Nutriční tabulka'), L2('Read the table on the pack', 'Přečte tabulku z obalu')],
+    ['sheet-mine', 'listcheck', '#a3ff5e', L2('My foods and meals', 'Moje jídla'), L2('Saved foods and meals', 'Uložené potraviny a jídla')],
+    ['sheet-ai', 'sparkles', '#b18cff', L2('Describe it', 'Popiš to'), L2('Type what you ate, AI counts it', 'Napiš, co jsi jedl, AI to spočítá')],
+    ['sheet-manual', 'edit', '#c4c8e0', L2('Quick kcal', 'Rychle kalorie'), L2('Type the numbers yourself', 'Zadej čísla sám')],
   ].filter(Boolean);
-  d.innerHTML = `<div class="form add-sheet">
+  return `<div class="form add-sheet no-tr">
     <div class="sheet-grip" aria-hidden="true"></div>
-    <div class="row" style="flex-wrap:nowrap"><h2>Add food</h2><span class="muted small no-tr">${dayLabel(date)}</span><span class="spacer"></span>
-      <button type="button" class="icon-btn" data-sheet="close" aria-label="Close">✕</button></div>
-    <div class="sheet-tiles">${tiles.map(([a, ic, l, s]) => `<button type="button" class="sheet-tile" data-sheet="${a}"><span class="st-ic">${icon(ic)}</span><b>${l}</b><span class="small muted">${s}</span></button>`).join('')}</div>
-    <div class="row sheet-more">
-      <button type="button" class="chip-btn" data-sheet="sheet-mine">My foods</button>
-      <button type="button" class="chip-btn" data-sheet="sheet-ai">✦ Describe (AI)</button>
-      <button type="button" class="chip-btn" data-sheet="sheet-manual">Manual</button>
-    </div>
-    ${recents.length ? `<div class="fr-group">Recent · tap to add again</div>
+    <div class="row" style="flex-wrap:nowrap"><h2>${L2('Add food', 'Přidat jídlo')}</h2><span class="muted small">${dayLabel(date)}</span><span class="spacer"></span>
+      <button type="button" class="icon-btn" data-sheet="close" aria-label="${L2('Close', 'Zavřít')}">✕</button></div>
+    <div class="as-meals">${MEALS.filter(([id]) => id !== 'drinks').map(([id]) => `<button type="button" class="${id === sheetMeal ? 'on' : ''}" data-sheet="meal" data-id="${id}">${tr(mealName(id))}</button>`).join('')}</div>
+    <button type="button" class="as-search" data-sheet="sheet-search">${icon('search')}<span>${L2('Search food', 'Hledat jídlo')}</span></button>
+    <div class="as-opts">${opts.map(([a, ic, c, l, sub]) => `<button type="button" class="as-opt" data-sheet="${a}" style="--c:${c}"><span class="as-ic">${icon(ic)}</span><span><b>${l}</b><span class="small muted">${sub}</span></span></button>`).join('')}</div>
+    ${recents.length ? `<div class="fr-group">${L2('Recent · tap to add again', 'Nedávné · klepni a přidej znovu')}</div>
       <div class="recent-list">${recents.map(e => `<div class="recent-row">
         <button type="button" class="recent-main" data-sheet="recent-add" data-id="${e.id}">
           <span class="rr-name">${esc(e.name)}</span>
           <span class="small muted num">${r1(e.grams)} g · ${fmtKcal(e.kcal)} kcal</span>
           <span class="rr-plus">${icon('plus')}</span></button>
-        ${e.foodId ? `<button type="button" class="icon-btn" data-sheet="recent-edit" data-id="${e.id}" aria-label="Change amount">${icon('edit')}</button>` : ''}
-      </div>`).join('')}</div>` : `<p class="small muted" style="margin:0">Foods you add show up here, so you can log them again with one tap.</p>`}
+        ${e.foodId ? `<button type="button" class="icon-btn" data-sheet="recent-edit" data-id="${e.id}" aria-label="${L2('Change amount', 'Změnit množství')}">${icon('edit')}</button>` : ''}
+      </div>`).join('')}</div>` : ''}
   </div>`;
+}
+function openAddSheet(date, meal) {
+  const d = $('#modal');
+  if (d.open) d.close();
+  addCtx = null;
+  sheetDate = date;
+  sheetMeal = meal && meal !== 'drinks' ? meal : defaultMeal();
+  d.innerHTML = addSheetHtml(date);
   if (!d.open) d.showModal();
   warmCamera(30000);
 }
@@ -169,21 +174,22 @@ $('#modal').addEventListener('click', e => {
   if (!el || addCtx || sheetDate == null) return;
   const a = el.dataset.sheet, date = sheetDate;
   if (a === 'close') { $('#modal').close(); return; }
+  if (a === 'meal') { sheetMeal = el.dataset.id; $('#modal').innerHTML = addSheetHtml(date); return; }
   if (a !== 'sheet-scan') coolCamera(); // the photo tiles need the camera free
-  const open = tab => { openAddFood(date); addCtx.tab = tab; renderAdd(); };
+  const mm = sheetMealMode(), open = tab => { openAddFood(date, mm); addCtx.tab = tab; renderAdd(); };
   if (a === 'sheet-search') open('search');
   else if (a === 'sheet-mine') open('mine');
   else if (a === 'sheet-ai') open('ai');
   else if (a === 'sheet-manual') open('manual');
-  else if (a === 'sheet-scan') { openAddFood(date); startScan(); }
-  else if (a === 'sheet-photo') startPhotoAdd(date);
-  else if (a === 'sheet-label') startPhotoAdd(date, 'label');
+  else if (a === 'sheet-scan') { openAddFood(date, mm); startScan(); }
+  else if (a === 'sheet-photo') startPhotoAdd(date, 'meal', mm);
+  else if (a === 'sheet-label') startPhotoAdd(date, 'label', mm);
   else if (a === 'recent-add' || a === 'recent-edit') {
     const src = findLogEntry(el.dataset.id);
     if (!src) return;
     const food = src.foodId ? nut().foods.find(f => f.id === src.foodId) : null;
-    if (a === 'recent-edit' && food) { openAddFood(date); addCtx.sel = { food, grams: src.grams }; renderAdd(); return; }
-    const t = nowTime(), meal = mealForTime(t);
+    if (a === 'recent-edit' && food) { openAddFood(date, mm); addCtx.sel = { food, grams: src.grams }; renderAdd(); return; }
+    const t = nowTime(), meal = sheetMeal || mealForTime(t);
     if (food) logFood(food, src.grams, meal, date, t);
     else logRaw({ name: src.name, grams: src.grams, kcal: src.kcal, protein: src.protein, carbs: src.carbs, fat: src.fat }, meal, date, t);
     const added = nut().log[date].at(-1);
@@ -348,7 +354,6 @@ views.more = () => `<div class="page-head"><div><h1>More</h1></div></div>
   ${MORE_PAGES.map(([title, pages]) => `<div class="more-sec">${title}</div><div class="more-grid">
     ${pages.map(([r, label]) => { const b = PAGE_BADGES[r]; return `<a class="more-tile" href="#${r}"><span class="pg-badge" style="--g1:${b[1]};--g2:${b[2]}">${icon(b[0])}</span><b>${label}</b></a>`; }).join('')}
   </div>`).join('')}`;
-$('#more-btn').addEventListener('click', () => { location.hash = '#more'; });
 
 function decoratePage(r, main) {
   nativeDecorate(r, main);

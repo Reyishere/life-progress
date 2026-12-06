@@ -11,7 +11,7 @@ const T = s => (trCore(s) ?? s); // translate a captured English piece
 
 registerCs({
   // ---------- Navigation & general ----------
-  'Today': 'Dnes', 'today': 'dnes', 'Food': 'Jídlo', 'Progress': 'Pokrok', 'Coach': 'Kouč', 'More': 'Více', 'Habits': 'Návyky', 'Goals': 'Cíle',
+  'Today': 'Dnes', 'today': 'dnes', 'Food': 'Jídlo', 'Progress': 'Pokrok', 'Coach': 'Kouč', 'More': 'Více', 'You': 'Ty', 'Habits': 'Návyky', 'Goals': 'Cíle',
   'Physique': 'Postava', 'Journal': 'Deník', 'Weekly review': 'Týdenní přehled', 'Insights': 'Postřehy', 'Life areas': 'Oblasti života', 'Life Areas': 'Oblasti života',
   'Data': 'Data', 'Sleep & activity': 'Spánek a aktivita', 'Life Progress': 'Life Progress', 'AI Coach': 'AI kouč', 'Monthly report': 'Měsíční zpráva',
   'Save': 'Uložit', 'Cancel': 'Zrušit', 'Delete': 'Smazat', 'Remove': 'Odebrat', 'Edit': 'Upravit', 'Close': 'Zavřít', 'Back to list': 'Zpět na seznam', 'Next': 'Další', 'Add': 'Přidat',

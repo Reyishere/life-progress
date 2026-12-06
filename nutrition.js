@@ -693,8 +693,8 @@ async function toggleTorch() {
 /* ---------- Add-food dialog ---------- */
 let addCtx = null;
 // One tap from Today/Food: open the dialog on the Photo (AI) tab and go straight to camera/gallery.
-function startPhotoAdd(date, mode = 'meal') {
-  openAddFood(date);
+function startPhotoAdd(date, mode = 'meal', meal = 'auto') {
+  openAddFood(date, meal);
   addCtx.tab = 'photo'; addCtx.photoMode = mode;
   renderAdd();
   if (getKey()) $('#fa-photo')?.click(); // still inside the tap, so Android allows opening the picker
@@ -1058,14 +1058,8 @@ views.food = () => {
     </div>
   </div>
   ${weekStrip('food')}
-  <div class="capture-row">
-    <button class="btn primary add-food-btn" data-action="food-add">${icon('plus')} Add food</button>
-    ${canScan() ? `<button class="btn primary" data-action="food-scan">${icon('scan')} Scan</button>` : ''}
-    <button class="btn primary" data-action="food-photo">${icon('camera')} Photo AI</button>
-    <button class="btn primary" data-action="food-label">${icon('label')} Label</button>
-  </div>
-
   ${macroCard(k)}
+  <button class="add-food-big no-tr" data-action="food-add">${icon('plus')} ${L2('Add food', 'Přidat jídlo')}</button>
 
   <div style="margin-top:16px">${waterCard(k)}</div>
 
@@ -1075,7 +1069,7 @@ views.food = () => {
       ${MEALS.map(([id, label, icn]) => {
         // entries in time order; older entries without a time go first
         const es = entries.filter(e => e.meal === id).sort((a, b) => (a.t || '').localeCompare(b.t || ''));
-        if (!es.length) return '';
+        if (!es.length) return id === 'drinks' || !entries.length ? '' : `<button class="card meal-empty" data-action="food-add-meal" data-id="${id}"><b>${icn} ${label}</b><span class="spacer"></span><span class="me-add no-tr">${icon('plus')} ${L2('Add', 'Přidat')}</span></button>`;
         const mt = es.reduce((s, e) => s + e.kcal, 0);
         // Macro stripe: how this meal's calories split into protein / carbs / fat, and its share of the day.
         const mp = es.reduce((s, e) => s + (e.protein || 0), 0), mc = es.reduce((s, e) => s + (e.carbs || 0), 0), mf = es.reduce((s, e) => s + (e.fat || 0), 0);
@@ -1087,7 +1081,8 @@ views.food = () => {
         return `<div class="card">
           <div class="card-head"><h2>${icn} ${label}</h2>
             <div class="row"><span class="small muted num">${fmtKcal(mt)} kcal</span>
-              <button class="icon-btn" title="Save as a meal for quick re-use" data-action="food-save-meal" data-id="${id}">☆</button></div></div>
+              <button class="icon-btn" title="Save as a meal for quick re-use" data-action="food-save-meal" data-id="${id}">☆</button>
+              ${id !== 'drinks' ? `<button class="icon-btn meal-plus" aria-label="Add" data-action="food-add-meal" data-id="${id}">${icon('plus')}</button>` : ''}</div></div>
           ${stripe}
           ${es.map(e => `<button class="entry-row" data-action="food-edit" data-id="${e.id}" title="Tap to change or remove">
               ${e.t ? `<span class="er-time num">${esc(e.t)}</span>` : ''}
@@ -1143,6 +1138,7 @@ views.food.after = () => {
 Object.assign(actions, {
   'food-day': d => { foodDate = d.date > dkey() ? dkey() : d.date; render(); },
   'food-add': () => openAddSheet(foodDate),
+  'food-add-meal': d => openAddSheet(foodDate, d.id),
   'food-scan': () => { openAddFood(foodDate); startScan(); },
   'food-photo': () => startPhotoAdd(foodDate),
   'food-label': () => startPhotoAdd(foodDate, 'label'),

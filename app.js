@@ -1331,7 +1331,7 @@ function render() {
   if (typeof decoratePage === 'function') decoratePage(r, main);
   views[r].after?.();
   $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.route === r));
-  $('#more-btn').classList.toggle('active', r === 'more' || !!$(`#nav-more [data-route="${r}"]`));
+  $('.nav-you')?.classList.toggle('active', ['you', 'more', 'progress'].includes(r) || !!$(`#nav-more [data-route="${r}"]`));
   window.scrollTo(0, y);
 }
 
