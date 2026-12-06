@@ -202,7 +202,7 @@ function activityStrip(k) {
   const h = sleepHours(k), st = stepsOn(k), cm = cardioMin(k);
   return `<a class="card act-strip" href="#activity" data-action="act-open" data-date="${k}">
     <span>😴 <b>${h != null ? fmtHM(h) : '–'}</b><small>sleep</small></span>
-    <span>👟 <b>${st ? (st >= 10000 ? r1(st / 1000) + 'k' : st.toLocaleString()) : '–'}</b><small>steps</small></span>
+    <span>👟 <b class="act-steps${st >= stepsGoal() ? ' done' : ''}"><span class="num">${fmtKcal(st || 0)}</span><i class="num">/${fmtKcal(stepsGoal())}</i></b><small>steps</small></span>
     <span>🏃 <b>${cm ? cm + ' min' : '–'}</b><small>cardio</small></span>
   </a>`;
 }

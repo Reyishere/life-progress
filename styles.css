@@ -715,6 +715,10 @@ input[type=range] { background: transparent; border: 0; }
 .nudge { background: linear-gradient(135deg, rgba(123, 97, 255, .18), rgba(61, 217, 255, .08)); border-color: rgba(123, 97, 255, .3); }
 .backup-nudge { background: var(--warn-soft); border-color: rgba(255, 179, 65, .25); }
 .act-strip b { font-size: 1.05rem; }
+.act-steps { white-space: nowrap; }
+.act-strip .act-steps > span { display: inline; }
+.act-steps i { font-style: normal; font-weight: 500; font-size: .75rem; color: var(--muted); }
+.act-steps.done > span { color: var(--good); }
 .findings li { background: var(--panel-2); }
 .callout { background: var(--accent-soft); }
 .lang-switch { background: var(--panel-2); border-color: var(--border); }

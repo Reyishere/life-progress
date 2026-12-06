@@ -3,7 +3,7 @@
    saving and sharing files, the back button. In a browser or the installed web page this file does nothing.
    Loaded first, so that an error in any other file means "this update is broken" and it is undone. */
 
-const APP_BUILD = 53; // content version; native/release.py checks that it equals the number in sw.js
+const APP_BUILD = 54; // content version; native/release.py checks that it equals the number in sw.js
 const PAGES_URL = 'https://reyishere.github.io/life-progress/';
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 const nativeCall = (plugin, method, options = {}) => window.Capacitor.nativePromise(plugin, method, options);
@@ -113,9 +113,16 @@ if (NATIVE) {
     nativeStart().catch(e => console.warn('Update setup failed: ' + e.message));
     actions['app-update'] = () => { if (shellUpdate) window.open(shellUpdate.url, '_blank'); };
     const App = window.Capacitor.Plugins.App;
+    // Pages you visited in the app, so Back returns to the one you came from (not always to Today).
+    const navStack = [route()]; let goingBack = false;
+    window.addEventListener('hashchange', () => {
+      if (goingBack) { goingBack = false; navStack.pop(); if (navStack.at(-1) !== route()) navStack.push(route()); }
+      else if (navStack.at(-1) !== route()) { navStack.push(route()); if (navStack.length > 60) navStack.shift(); }
+    });
     App.addListener('backButton', () => {
       const d = $('#modal');
       if (d.open) { if (d.dispatchEvent(new Event('cancel', { cancelable: true }))) d.close(); }
+      else if (navStack.length > 1 && history.length > 1) { goingBack = true; history.back(); }
       else if ($(`#nav-more [data-route="${route()}"]`)) location.hash = '#more';
       else if (route() !== 'today') location.hash = '#today';
       else App.minimizeApp();
