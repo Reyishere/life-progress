@@ -195,7 +195,7 @@ function targetsForm() {
       if (!prof.age || prof.age < 14 || prof.age > 100) return 'Enter your age';
       if (!prof.height || prof.height < 120 || prof.height > 230) return 'Enter your height in cm';
       if (!prof.weight || prof.weight < 30 || prof.weight > 300) return 'Enter your weight in kg';
-      n.profile = prof;
+      n.profile = { ...prof, ...(n.profile?.week ? { week: n.profile.week } : {}) }; // keep the usual training week
       n.targets = calcTargets(prof);
       if (!n.weight[dkey()]) n.weight[dkey()] = prof.weight;
       commit();

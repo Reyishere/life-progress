@@ -32,13 +32,26 @@ function dayBurn(k) {
 // training this week has compared with the usual week, and each day gets more or less depending on its own training
 // (softened to 60 %, so rest days don't drop too low). Protein and fat stay; carbs take the difference.
 function dayTargets(k) {
-  const t = nut().targets, usual = usualWeek();
-  if (!t || !usual) return t;
-  const U = usual.flat().filter(s => WK_ACTS[s.a]).reduce((s, x) => s + planKcal(x), 0);
-  const burns = weekDays(weekKeyOf(k)).map(dayBurn), W = burns.reduce((a, b) => a + b, 0);
-  const avgK = t.kcal + (W - U) / 7, mine = burns[planDayIdx(k)];
-  const kcal = Math.max(1200, Math.round((avgK + 0.6 * (mine - W / 7)) / 10) * 10);
-  return { ...t, kcal, carbs: Math.max(40, Math.round(t.carbs + (kcal - t.kcal) / 4)), base: t.kcal, burn: mine };
+  const t = nut().targets;
+  if (!t) return t;
+  const usual = usualWeek(), days = weekDays(weekKeyOf(k)), i = planDayIdx(k);
+  const planned = d => planSessions(d).reduce((s, x, j) => s + (isSkipped(d, j) ? 0 : planKcal(x)), 0);
+  const extra = d => cardioOn(d).filter(c => !c.plan).reduce((s, c) => s + (c.kcal || 0), 0);
+  let raw;
+  if (usual) {
+    // The target was worked out from the usual week: more or less training this week moves the week's average.
+    const U = usual.flat().filter(s => WK_ACTS[s.a]).reduce((s, x) => s + planKcal(x), 0);
+    const burns = days.map(dayBurn), W = burns.reduce((a, b) => a + b, 0);
+    raw = t.kcal + (W - U) / 7 + 0.6 * (burns[i] - W / 7);
+  } else {
+    // No usual week: the target stays the week's average; planned training shifts calories towards training days,
+    // and extra logged cardio adds to its own day.
+    const P = days.map(planned), Wp = P.reduce((a, b) => a + b, 0);
+    if (!Wp && !extra(k)) return t;
+    raw = t.kcal + 0.6 * (P[i] - Wp / 7) + 0.6 * extra(k);
+  }
+  const kcal = Math.max(1200, Math.round(raw / 10) * 10);
+  return { ...t, kcal, carbs: Math.max(40, Math.round(t.carbs + (kcal - t.kcal) / 4)), base: t.kcal, burn: dayBurn(k) };
 }
 
 /* ---------- Goals that track themselves ---------- */
@@ -92,7 +105,7 @@ function dayCard(wk, i) {
   const tg = dayTargets(d);
   return `<div class="wd-card ${d === today ? 'is-today' : ''}" data-i="${i}">
     <div class="row" style="flex-wrap:nowrap"><b class="wd-name">${wdLong(i)}</b><span class="small muted num">${parseKey(d).getDate()}.${parseKey(d).getMonth() + 1}.</span><span class="spacer"></span>${tot ? `<span class="small muted num">${dn}/${tot}</span>` : ''}</div>
-    ${tg && usualWeek() ? `<div class="wd-kcal num">🔥 ${fmtKcal(tg.kcal)} kcal${tg.burn ? ` <small>· ${L2('training day', 'tréninkový den')}</small>` : ` <small>· ${L2('rest day', 'volno')}</small>`}</div>` : ''}
+    ${tg ? `<div class="wd-kcal num">🔥 ${fmtKcal(tg.kcal)} kcal${tg.burn ? ` <small>· ${L2('training day', 'tréninkový den')}</small>` : ` <small>· ${L2('rest day', 'volno')}</small>`}</div>` : ''}
     ${ss.map((s, j) => {
       const sk = isSkipped(d, j), done = planDone(d, j);
       return `<div class="wd-tr ${sk ? 'skip' : ''} ${done ? 'done' : ''}">
@@ -216,10 +229,17 @@ views.plan = () => {
     body = `<h1 class="pl-q">${L2('Training next week', 'Trénink příští týden')}</h1>
       <p class="small muted">${usualWeek() ? L2('From your usual week. Change it just for this week; your usual week stays the same.', 'Z tvého běžného týdne. Změň ho jen pro tento týden; běžný týden zůstane stejný.') : L2('Add your trainings. Tip: fill in your usual week in Calories from my week, then it fills itself.', 'Přidej tréninky. Tip: vyplň běžný týden v Kalorie z mého týdne a pak se vyplní samo.')}</p>
       <div class="card pl-list">${WKD.map((_, i) => `<div class="pl-tday"><span class="pl-dn">${wdShort(i)}</span><div class="pl-tr">
-        ${(tr[i] || []).map((s, j) => `<button class="pl-sess" data-action="pl-sess-del" data-i="${i}" data-j="${j}">${WK_ACTS[s.a]?.[0] || ''} ${esc(planName(s))} · ${s.min}′ <span class="muted">✕</span></button>`).join('')}
+        ${(tr[i] || []).map((s, j) => `<button class="pl-sess" data-action="pl-sess-del" data-i="${i}" data-j="${j}">${WK_ACTS[s.a]?.[0] || ''} ${esc(planName(s))} · ${s.min}′ · ${L2(...WK_LV[s.lv ?? 1]).toLowerCase()} <span class="muted">✕</span></button>`).join('')}
         <button class="pl-sadd" data-action="pl-sess-pick" data-i="${i}">${icon('plus')}</button></div></div>
-        ${plan.addDay === i ? `<div class="pl-pick">${Object.keys(WK_ACTS).map(a => `<button data-action="pl-sess-add" data-i="${i}" data-a="${a}" data-min="${plan.pickMin || 60}">${WK_ACTS[a][0]}<small>${L2(WK_ACTS[a][6], WK_ACTS[a][7])}</small></button>`).join('')}
-          <div class="pl-mins">${WK_MINS.map(m => `<button class="${(plan.pickMin || 60) === m ? 'on' : ''}" data-action="pl-sess-min" data-min="${m}">${m}′</button>`).join('')}</div></div>` : ''}`).join('')}</div>`;
+        ${plan.addDay === i ? (() => {
+          const P = plan.pick || {};
+          return `<div class="pl-pick">
+            <div class="pl-ph">${L2('Which sport?', 'Jaký sport?')}</div>
+            <div class="pl-sports">${Object.keys(WK_ACTS).map(a => `<button class="${P.a === a ? 'on' : ''}" data-action="pl-sess-sport" data-a="${a}">${WK_ACTS[a][0]}<small>${L2(WK_ACTS[a][6], WK_ACTS[a][7])}</small></button>`).join('')}</div>
+            ${P.a ? `<div class="pl-ph">${L2('How long?', 'Jak dlouho?')}</div><div class="pl-mins">${WK_MINS.map(m => `<button class="${P.min === m ? 'on' : ''}" data-action="pl-sess-min" data-min="${m}">${m}′</button>`).join('')}</div>` : ''}
+            ${P.a && P.min ? `<div class="pl-ph">${L2('How hard?', 'Jak náročně?')}</div><div class="pl-lv">${WK_ACTS[P.a][5].map((l, lv) => `<button data-action="pl-sess-add" data-i="${i}" data-lv="${lv}"><b>${L2(...WK_LV[lv])}</b><small>${L2(l[0], l[1])}</small></button>`).join('')}</div>` : ''}
+          </div>`;
+        })() : ''}`).join('')}</div>`;
   } else {
     const days = weekDays(wk), tg = days.map(dayTargets), c = weekCounts(wk);
     const trainN = days.reduce((s, d) => s + planSessions(d).length, 0);
@@ -230,7 +250,7 @@ views.plan = () => {
       <div class="you-stats"><div class="card"><b class="num" style="color:var(--accent)">${W.goals.length}</b><span class="small muted">${L2('goals', 'cílů')}</span></div>
         <div class="card"><b class="num">${W.tasks.length}</b><span class="small muted">${L2('tasks', 'úkolů')}</span></div>
         <div class="card"><b class="num" style="color:#ff8a3d">${trainN}</b><span class="small muted">${L2('trainings', 'tréninků')}</span></div></div>
-      ${tg[0] && usualWeek() ? `<div class="card pl-kcal"><b>🔥 ${L2('Calories this week', 'Kalorie na týden')}</b>
+      ${tg[0] ? `<div class="card pl-kcal"><b>🔥 ${L2('Calories this week', 'Kalorie na týden')}</b>
         ${trK.length ? `<div class="row"><span>${L2('Training days', 'Tréninkové dny')}</span><span class="spacer"></span><b class="num">~${avgOf(trK)} kcal</b></div>` : ''}
         ${reK.length ? `<div class="row"><span>${L2('Rest days', 'Dny volna')}</span><span class="spacer"></span><b class="num">~${avgOf(reK)} kcal</b></div>` : ''}
         <span class="small muted">${L2('Each day shows its own target on Today and Food.', 'Každý den uvidíš svůj cíl na Dnes a v Jídle.')}</span></div>` : ''}
@@ -298,7 +318,7 @@ Object.assign(actions, {
   },
   'pl-goal-idea': d => { const g = goalIdeas()[+d.i], W = weekData(plan.wk, true); if (g && W.goals.length < 3) { W.goals.push({ ...g, done: false }); commit(); } },
   'pl-goal-del': d => { weekData(plan.wk, true).goals.splice(+d.i, 1); commit(); },
-  'pl-day': d => { plan.day = d.i === '' ? null : +d.i; render(); $('#pl-in')?.focus(); },
+  'pl-day': d => { const v = $('#pl-in')?.value || ''; plan.day = d.i === '' ? null : +d.i; render(); if ($('#pl-in')) $('#pl-in').value = v; }, // keep the typed text, no keyboard
   'pl-task-add': () => {
     const v = ($('#pl-in')?.value || '').trim();
     if (!v) return;
@@ -310,13 +330,16 @@ Object.assign(actions, {
     const P = state.weeks?.[dkey(addDays(parseKey(plan.wk), -7))], t = P?.tasks.find(x => x.id === d.id);
     if (t) { weekData(plan.wk, true).tasks.push({ id: uid(), text: t.text, day: null, time: '', by: null, done: false, from: t.id }); commit(); }
   },
-  'pl-sess-pick': d => { plan.addDay = plan.addDay === +d.i ? null : +d.i; render(); },
-  'pl-sess-min': d => { plan.pickMin = +d.min; render(); },
+  'pl-sess-pick': d => { plan.addDay = plan.addDay === +d.i ? null : +d.i; plan.pick = {}; render(); },
+  'pl-sess-sport': d => { plan.pick = { a: d.a }; render(); },
+  'pl-sess-min': d => { plan.pick = { ...(plan.pick || {}), min: +d.min }; render(); },
   'pl-sess-add': d => {
     const W = weekData(plan.wk, true);
     W.training ||= weekTraining(plan.wk).map(x => x.map(s => ({ ...s })));
-    (W.training[+d.i] ||= []).push({ a: d.a, min: +d.min, lv: 1 });
-    plan.addDay = null; commit();
+    const P = plan.pick || {};
+    if (!P.a || !P.min) return;
+    (W.training[+d.i] ||= []).push({ a: P.a, min: P.min, lv: +d.lv });
+    plan.addDay = null; plan.pick = {}; commit();
   },
   'pl-sess-del': d => {
     const W = weekData(plan.wk, true);
@@ -350,7 +373,7 @@ async function scheduleWeekReminders(ask = false) {
       const wk = dkey(addDays(at, 1));
       if (at <= now || weekData(wk).planned) return;
       list.push({ id, title: L2('Plan your next week 📋', 'Naplánuj si příští týden 📋'), body: L2('2 minutes: your goals, tasks and training', '2 minuty: cíle, úkoly a trénink'),
-        schedule: { at, allowWhileIdle: true }, extra: { wk } });
+        schedule: { at, allowWhileIdle: true }, smallIcon: 'ic_stat_logo', largeIcon: 'ic_notify_logo', iconColor: '#A3FF5E', extra: { wk } });
     });
     if (list.length) await ln.schedule({ notifications: list });
   } catch (e) { console.warn('Week reminder setup failed: ' + e.message); }

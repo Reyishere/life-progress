@@ -3,7 +3,9 @@
   "appName": "Life Progress",
   "webDir": "www",
   "backgroundColor": "#07080d",
-  "android": { "backgroundColor": "#07080d" },
+  "android": {
+    "backgroundColor": "#07080d"
+  },
   "plugins": {
     "LiveUpdate": {
       "autoUpdateStrategy": "none",
@@ -11,6 +13,12 @@
       "autoBlockRolledBackBundles": true,
       "readyTimeout": 30000
     },
-    "SystemBars": { "style": "DARK" }
+    "SystemBars": {
+      "style": "DARK"
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_logo",
+      "iconColor": "#A3FF5E"
+    }
   }
 }

@@ -1548,3 +1548,14 @@ button.wk-row { cursor: pointer; }
 .sw-dot::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #8a90a0; transition: left .2s, background .2s; }
 .sw-dot.on { background: var(--accent-soft); }
 .sw-dot.on::after { left: 21px; background: var(--accent); }
+/* Training picker in planning: sport → minutes → how hard */
+.pl-pick { display: block; padding: 2px 0 12px; }
+.pl-ph { font-size: .8rem; color: var(--muted); margin: 10px 0 6px; }
+.pl-sports { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.pl-sports button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0; border-radius: 12px; border: 1px solid transparent; background: var(--panel-2); color: var(--text); font: inherit; font-size: 1.3rem; cursor: pointer; }
+.pl-sports button small { font-size: .65rem; color: var(--muted); }
+.pl-sports button.on { border-color: var(--accent); background: var(--accent-soft); }
+.pl-lv { display: grid; gap: 6px; }
+.pl-lv button { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; padding: 0 14px; border-radius: 12px; border: 0; background: var(--panel-2); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.pl-lv button small { color: var(--muted); }
+.pl-lv button:active, .pl-sports button:active { transform: scale(.97); }
