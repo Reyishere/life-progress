@@ -286,7 +286,7 @@ Object.assign(actions, {
   'pl-close': () => { location.hash = '#week'; },
   'pl-step': d => {
     plan.step = Math.max(0, +d.step); plan.addDay = null;
-    if (plan.step === 3) { weekData(plan.wk, true).planned = true; commit(); }
+    if (plan.step === 3) { weekData(plan.wk, true).planned = true; commit(); scheduleWeekReminders(true); }
     if (plan.step < 0) { location.hash = '#week'; return; }
     render(); window.scrollTo(0, 0);
   },
@@ -324,3 +324,66 @@ Object.assign(actions, {
     W.training[+d.i].splice(+d.j, 1); commit();
   },
 });
+
+/* ---------- Sunday 18:00 phone reminder (Android app 3+) ---------- */
+// One reminder per coming Sunday 18:00 (next 4 weeks), skipping weeks that are already planned.
+// Set again whenever the app opens or a week gets planned, so it only reminds you when there's something to plan.
+const LN = () => (typeof NATIVE !== 'undefined' && NATIVE ? window.Capacitor?.Plugins?.LocalNotifications : null);
+const REMIND_IDS = [5801, 5802, 5803, 5804];
+const weekRemindOn = () => state.meta?.weekRemind !== false;
+async function scheduleWeekReminders(ask = false) {
+  const ln = LN();
+  if (!ln) return;
+  try {
+    await ln.cancel({ notifications: REMIND_IDS.map(id => ({ id })) });
+    if (!weekRemindOn()) return;
+    let p = await ln.checkPermissions();
+    if (p.display !== 'granted') {
+      if (!ask || p.display === 'denied') return;
+      p = await ln.requestPermissions();
+      if (p.display !== 'granted') return;
+    }
+    const now = new Date(), list = [];
+    REMIND_IDS.forEach((id, i) => {
+      const at = addDays(parseKey(weekStart()), 6 + 7 * i);
+      at.setHours(18, 0, 0, 0);
+      const wk = dkey(addDays(at, 1));
+      if (at <= now || weekData(wk).planned) return;
+      list.push({ id, title: L2('Plan your next week 📋', 'Naplánuj si příští týden 📋'), body: L2('2 minutes: your goals, tasks and training', '2 minuty: cíle, úkoly a trénink'),
+        schedule: { at, allowWhileIdle: true }, extra: { wk } });
+    });
+    if (list.length) await ln.schedule({ notifications: list });
+  } catch (e) { console.warn('Week reminder setup failed: ' + e.message); }
+}
+async function weekRemindStatus() {
+  const ln = LN();
+  if (!ln) return typeof NATIVE !== 'undefined' && NATIVE ? L2('Needs the app update (tap Update available)', 'Potřebuje aktualizaci aplikace (klepni na Aktualizace)') : L2('Only in the Android app', 'Jen v aplikaci pro Android');
+  if (!weekRemindOn()) return L2('Off', 'Vypnuto');
+  const p = await ln.checkPermissions().catch(() => ({}));
+  return p.display === 'granted' ? L2('On · Sundays 18:00', 'Zapnuto · neděle 18:00') : L2('Allow notifications to turn it on', 'Povol oznámení a zapne se');
+}
+actions['week-remind'] = async () => {
+  if (!LN()) { toast(await weekRemindStatus()); return; }
+  const ln = LN(), p = await ln.checkPermissions().catch(() => ({}));
+  state.meta.weekRemind = !(weekRemindOn() && p.display === 'granted');
+  commit();
+  await scheduleWeekReminders(true);
+  const st = await weekRemindStatus();
+  toast(st);
+  const el = $('#week-remind-status'); if (el) el.textContent = st;
+};
+if (LN()) {
+  // Tapping the reminder opens planning for that week.
+  LN().addListener('localNotificationActionPerformed', a => {
+    const wk = a?.notification?.extra?.wk;
+    if (wk) actions['wk-plan']({ wk, step: '0' });
+  });
+  document.addEventListener('DOMContentLoaded', () => setTimeout(() => scheduleWeekReminders(false), 2500));
+}
+// Opening the week page or planning asks for the notification permission once.
+window.addEventListener('hashchange', () => { if (['week', 'plan'].includes(route()) && !state.meta?.askedRemind && LN()) { state.meta.askedRemind = true; commit(); scheduleWeekReminders(true); } });
+// Settings: show whether the Sunday reminder is on.
+{
+  const prevAfter = views.settings.after;
+  views.settings.after = () => { prevAfter?.(); weekRemindStatus().then(s => { const el = $('#week-remind-status'); if (el) el.textContent = s; }); };
+}

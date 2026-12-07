@@ -306,6 +306,7 @@ views.settings = () => {
   ])}
   ${setSection('Reminders', [
     setRow({ ic: 'bell', title: 'Habit reminders', sub: remN ? `${remN} habit${remN === 1 ? '' : 's'} with a reminder` : 'Add reminders to Google Calendar', href: '#habits' }),
+    `<button type="button" class="set-row no-tr" data-action="week-remind"><span class="set-ic">${icon('calendar')}</span><span class="set-txt"><b>${L2('Plan next week (Sunday 18:00)', 'Naplánuj příští týden (neděle 18:00)')}</b><span class="small muted" id="week-remind-status">…</span></span><span class="sw-dot ${weekRemindOn() ? 'on' : ''}"></span></button>`,
   ])}
   ${setSection('Language', [
     `<div class="set-row static"><span class="set-ic">${icon('globe')}</span><span class="set-txt"><b>App language</b><span class="small muted">English / Čeština</span></span>${langSwitch()}</div>`,

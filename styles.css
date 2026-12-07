@@ -1544,3 +1544,7 @@ button.wk-row { cursor: pointer; }
 .pl-kcal { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 10px; }
 .pl-next { margin-top: auto; width: 100%; min-height: 52px; position: sticky; bottom: calc(96px + env(safe-area-inset-bottom)); }
 .wk-prog .mc-bar, .wg-p .mc-bar { max-width: none; height: 7px; }
+.sw-dot { width: 42px; height: 24px; flex: none; border-radius: 12px; background: #2a2d3a; position: relative; margin-left: auto; transition: background .2s; }
+.sw-dot::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #8a90a0; transition: left .2s, background .2s; }
+.sw-dot.on { background: var(--accent-soft); }
+.sw-dot.on::after { left: 21px; background: var(--accent); }
