@@ -10,7 +10,7 @@ ICONS.barbell = '<path d="M6 5v14M18 5v14M3 8v8M21 8v8M6 12h12"/>';
 const planDayIdx = k => (parseKey(k).getDay() + 6) % 7;
 const PLAN_TO_CARDIO = { run: 'run', walk: 'walk', bike: 'bike', swim: 'swim', mma: 'sport', football: 'sport', team: 'sport', gym: 'other', yoga: 'other', other: 'other' };
 function planSessions(k) {
-  const days = nut().profile?.week?.days;
+  const days = typeof weekTraining === 'function' ? weekTraining(weekStart(parseKey(k))) : nut().profile?.week?.days;
   return Array.isArray(days) ? (days[planDayIdx(k)] || []).filter(s => WK_ACTS[s.a]) : [];
 }
 const planName = s => (s.a === 'other' && s.name ? s.name : L2(WK_ACTS[s.a][2], WK_ACTS[s.a][3]));
@@ -18,8 +18,9 @@ const planKcal = s => Math.round(Math.min(s.min * 20, (WK_ACTS[s.a][4][s.lv ?? 1
 const planDone = (k, i) => cardioOn(k).some(c => c.plan === `${planDayIdx(k)}:${i}`);
 function trainingCard(k) {
   const ss = planSessions(k);
-  if (!ss.length) return '';
+  if (!ss.some((_, i) => !isSkipped(k, i))) return '';
   return `<div class="card tr-card no-tr">${ss.map((s, i) => {
+    if (isSkipped(k, i)) return '';
     const done = planDone(k, i), A = WK_ACTS[s.a];
     return `<div class="tr-row ${done ? 'done' : ''}">
       <span class="tr-ic" style="--c:${A[1]}">${A[0]}</span>
@@ -34,7 +35,7 @@ views.today = () => {
   const k = todayDate, today = dkey(), isToday = k === today;
   const hour = new Date().getHours();
   const greet = isToday ? (hour < 12 ? L2('Good morning', 'Dobré ráno') : hour < 18 ? L2('Good afternoon', 'Dobré odpoledne') : L2('Good evening', 'Dobrý večer')) : dayLabel(k);
-  const t = nut().targets, tot = dayTotals(k), water = waterTotal(k), wGoal = waterGoal(), st = stepsOn(k);
+  const t = dayTargets(k), tot = dayTotals(k), water = waterTotal(k), wGoal = waterGoal(), st = stepsOn(k);
   const habits = state.habits.filter(h => hDue(h, k));
   const counted = habits.filter(h => hSched(h).type !== 'weekly' || hDone(h, k));
   const doneN = counted.filter(h => hDone(h, k)).length;
@@ -94,6 +95,7 @@ views.today = () => {
   <div class="quick-row q4 no-tr">${quick}</div>
 
   ${trainingCard(k)}
+  ${weekTodayCard(k)}
 
   <div class="card tm-card no-tr">
     <div class="card-head"><h2>${L2('Meals', 'Jídla')}</h2><a href="#food" class="small">${fmtKcal(tot.kcal)} kcal ${L2('eaten', 'snědeno')}</a></div>
@@ -140,7 +142,7 @@ function openPlusSheet() {
   d.dataset.qa = '1';
   const tiles = [
     ['food', 'utensils', '#ff8a3d', L2('Food', 'Jídlo')],
-    canScan() ? ['scan', 'scan', '#ff8a3d', L2('Barcode', 'Kód')] : ['photo', 'camera', '#ff8a3d', L2('Photo', 'Fotka')],
+    ['task', 'listcheck', '#c4c8e0', L2('Task', 'Úkol')],
     ['water', 'droplet', '#3dd9ff', L2('Water', 'Voda')],
     ['weight', 'scale', '#a3ff5e', L2('Weight', 'Váha')],
     ['training', 'barbell', '#a3ff5e', L2('Training', 'Trénink')],
@@ -177,6 +179,7 @@ $('#modal').addEventListener('click', e => {
   else if (a === 'scan') { d.close(); foodDate = k; openAddFood(k); startScan(); }
   else if (a === 'photo') { d.close(); foodDate = k; startPhotoAdd(k); }
   else if (a === 'water') { d.close(); navigator.vibrate?.(15); waterWithCelebration('water', 250, k); toast(`💧 +250 ml · ${fmtL(waterTotal(k))}`); }
+  else if (a === 'task') { d.close(); taskForm(weekKeyOf(k), null); }
   else if (a === 'weight') { d.close(); weightForm(k); }
   else if (a === 'training') { d.close(); cardioForm(k); }
   else if (a === 'sleep') { d.close(); sleepForm(k); }
@@ -233,6 +236,7 @@ views.you = () => {
     <div class="hq-grid ${youDays === 7 ? 'w' : ''}">${sq}</div></a>` : ''}
 
   <div class="card link-list you-links no-tr">
+    ${link('#week', 'calendar', '#ff8a3d', L2('This week', 'Tento týden'), (() => { const c = weekCounts(weekStart()); return c.all ? `${c.done} ${L2('of', 'z')} ${c.all} ${L2('done', 'hotovo')}` : L2('Tasks, training and goals', 'Úkoly, trénink a cíle'); })())}
     ${link('#goals', 'target', '#a3ff5e', L2('Goals', 'Cíle'), `${state.goals.filter(g => !g.done).length} ${L2('active', 'aktivních')}`)}
     ${link('#photos', 'person', '#3dd9ff', L2('Physique', 'Postava'))}
     ${link('#activity', 'moon', '#8b87f7', L2('Sleep and activity', 'Spánek a aktivita'))}

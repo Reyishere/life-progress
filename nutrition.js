@@ -1041,7 +1041,7 @@ function progressRow(label, val, target, unit) {
   </div>`;
 }
 views.food = () => {
-  const n = nut(), t = n.targets, k = foodDate, today = dkey();
+  const n = nut(), t = dayTargets(foodDate), k = foodDate, today = dkey();
   const tot = dayTotals(k), entries = dayEntries(k);
   const left = t ? t.kcal - tot.kcal : null;
   const yest = dkey(addDays(parseKey(k), -1));
@@ -1304,6 +1304,7 @@ function nutritionSnapshot() {
   if (n.profile?.week?.sessions?.length) L.push(`Typical training week: ${n.profile.week.sessions.map(s => `${s.day} ${s.activity} ${s.minutes} min (~${s.kcal} kcal)`).join('; ')}; daily life: ${n.profile.week.life}.`);
   if (typeof currentDiet === 'function') { const d = currentDiet(); L.push(`Chosen diet: ${d.name[0]} (${d.tag[0]}). Suggest foods and meals that fit it.`); }
   L.push(t ? `Daily targets: ${t.kcal} kcal, protein ${t.protein} g, carbs ${t.carbs} g, fat ${t.fat} g.` : 'No calorie targets set.');
+  if (t && n.profile?.week) { const dt = dayTargets(dkey()); L.push(`Calories follow the training: today's target is ${dt.kcal} kcal (${dt.burn ? 'training day, ~' + dt.burn + ' kcal of training' : 'rest day'}), carbs ${dt.carbs} g. The week's average matches the goal.`); }
   const days = lastNDays(14).filter(d => dayTotals(d).kcal > 0);
   if (days.length) {
     L.push('Logged days (date: kcal / protein / carbs / fat g): ' + days.map(d => { const x = dayTotals(d); return `${d.slice(5)}: ${Math.round(x.kcal)}/${Math.round(x.protein)}/${Math.round(x.carbs)}/${Math.round(x.fat)}`; }).join('; '));

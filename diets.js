@@ -247,7 +247,7 @@ function findFood(date, q) {
 /* ---------- On the Food page: diet chip + ideas for what's left ---------- */
 // "Still need … try:" foods for the macro with the biggest gap today ('' when nothing is missing).
 function dietIdeas(k) {
-  const n = nut(), d = currentDiet(), t = n.targets;
+  const n = nut(), d = currentDiet(), t = dayTargets(k);
   let ideas = '';
   if (t && k === dkey()) {
     const tot = dayTotals(k);

@@ -62,6 +62,7 @@ function normalize(s) {
     meta: { createdAt: dkey(), lastBackup: null, lastPhotoBackup: null, ...(s.meta || {}) },
     activity: { sleep: {}, steps: {}, cardio: {}, goals: {}, ...(s.activity || {}) },
     coachMemory: Array.isArray(s.coachMemory) ? s.coachMemory : [],
+    weeks: s.weeks && typeof s.weeks === 'object' && !Array.isArray(s.weeks) ? s.weeks : {}, // weekly plans by Monday: goals, tasks, training changes
     coachChats: Array.isArray(s.coachChats) ? s.coachChats : [], // saved earlier coach chats, newest first
     reports: s.reports && typeof s.reports === 'object' ? s.reports : {},
     nutrition: {
@@ -1331,7 +1332,7 @@ function render() {
   if (typeof decoratePage === 'function') decoratePage(r, main);
   views[r].after?.();
   $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.route === r));
-  $('.nav-you')?.classList.toggle('active', ['you', 'more', 'progress'].includes(r) || !!$(`#nav-more [data-route="${r}"]`));
+  $('.nav-you')?.classList.toggle('active', ['you', 'more', 'progress', 'week', 'plan'].includes(r) || !!$(`#nav-more [data-route="${r}"]`));
   window.scrollTo(0, y);
 }
 

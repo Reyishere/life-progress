@@ -208,7 +208,7 @@ $('#modal').addEventListener('close', () => { if (!$('#modal').open) { sheetDate
 // Shows eaten / target. Tapping it opens the food ideas and the target buttons.
 let macroMore = false;
 function macroCard(k) {
-  const t = nut().targets, tot = dayTotals(k);
+  const t = dayTargets(k), tot = dayTotals(k);
   const kOver = t && tot.kcal > t.kcal, kp = t ? Math.min(1, tot.kcal / t.kcal) : 0;
   const R = 62, L = 2 * Math.PI * R;
   const macros = MACROS.map(([id, l]) => {

@@ -623,7 +623,7 @@ views.coach = () => {
   const pending = coachPending ? `<div class="msg-row ai">${av}<div class="msg assistant md" id="coach-pending">${coachPendingHtml(coachPending.text) || '<span class="typing-dots"><i></i><i></i><i></i></span>'}</div></div>` : '';
   let home = '';
   if (!inChat) {
-    const t = nut().targets, eaten = dayTotals(dkey()).kcal, st = stepsOn(dkey());
+    const t = dayTargets(dkey()), eaten = dayTotals(dkey()).kcal, st = stepsOn(dkey());
     const bits = [t?.kcal ? `<span><b class="num" style="color:#ff8a3d">${fmtKcal(Math.max(0, t.kcal - eaten))}</b> ${L2('kcal left', 'kcal zbývá')}</span>` : '',
       `<span><b class="num">${fmtKcal(st || 0)}</b>/${fmtKcal(stepsGoal())} ${L2('steps', 'kroků')}</span>`].filter(Boolean).join('');
     home = `<div class="coach-home no-tr">
