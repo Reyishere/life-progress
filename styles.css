@@ -1437,3 +1437,14 @@ button.wk-row { cursor: pointer; }
 .you-links a { min-height: 56px; }
 .yl-ic { width: 36px; height: 36px; flex: none; border-radius: 11px; display: grid; place-items: center; color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); }
 .yl-ic .i { width: 20px; height: 20px; }
+
+/* Never wider than the screen: grid columns and stacked cards shrink to fit; long names get cut with … */
+.grid.cols-2 { grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
+.grid > *, .stack > *, .card, .card-head > * { min-width: 0; }
+.card-head h2 { overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 760px) {
+  .grid.cols-2 { grid-template-columns: minmax(0, 1fr); }
+  .table th, .table td { padding-left: 4px; padding-right: 4px; }
+}
+/* Today: space between the habits card and the sleep / weight / mood row */
+.tl-row { margin-top: 14px; }
