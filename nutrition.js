@@ -531,6 +531,7 @@ const CAM_OK = 'lifeprogress.camOk';
 const openCamera = () => navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
 let warm = null, warmTimer = 0; // a camera started early and not used yet
 function warmCamera(ms) { // switched off again after ms unless a scan takes it over
+  if (mlScanner()) return; // the phone's own scanner opens its own camera
   try { if (!canScan() || !localStorage.getItem(CAM_OK)) return; } catch { return; }
   warm ||= openCamera();
   warm.catch(() => { warm = null; });
@@ -554,9 +555,37 @@ function takeCamera() {
   document.addEventListener('pointercancel', () => { if (warm && !menuOpen()) coolCamera(); }, { passive: true }); // it was a scroll, not a tap
   document.addEventListener('visibilitychange', () => { if (document.hidden) coolCamera(); });
 })();
+// Android app 5+: Google's ML Kit scanner, run by the phone itself (real autofocus, fast). The camera in the
+// app's web view (below) stays as the backup: in the browser, or while Google's scanner part is still downloading.
+const mlScanner = () => (typeof NATIVE !== 'undefined' && NATIVE ? window.Capacitor?.Plugins?.BarcodeScanner : null);
+let mlInstalling = false;
+async function mlScan(c) {
+  const bs = mlScanner();
+  try {
+    const { available } = await bs.isGoogleBarcodeScannerModuleAvailable();
+    if (!available) { // one-time download by Google Play services; the backup scanner is used meanwhile
+      if (!mlInstalling) { mlInstalling = true; bs.installGoogleBarcodeScannerModule().catch(() => { mlInstalling = false; }); }
+      toast(L2('Getting Google’s scanner ready (one time). Using the basic scanner for now.', 'Připravuji skener od Googlu (jen jednou). Zatím použiju základní skener.'), 4000);
+      return false;
+    }
+    const { barcodes } = await bs.scan({ formats: ['EAN_13', 'EAN_8', 'UPC_A', 'UPC_E'], autoZoom: true });
+    if (addCtx !== c) return true;
+    const vals = (barcodes || []).map(b => (b.rawValue || '').trim()).filter(Boolean);
+    const code = vals.find(validGtin) || vals[0];
+    if (!code) { c.scan = false; renderAdd(); return true; }
+    navigator.vibrate?.(60);
+    await lookupScanned(code);
+    return true;
+  } catch (e) {
+    if (/cancel/i.test(e?.message || '')) { if (addCtx === c) { c.scan = false; renderAdd(); } return true; } // closed with Back
+    console.warn('ML Kit scan failed: ' + (e?.message || e));
+    return false;
+  }
+}
 async function startScan() {
   const c = addCtx;
   if (!c) return;
+  if (mlScanner() && !c.webScan && await mlScan(c)) return;
   stopCamera(c);
   const token = c.scanId = uid(); // a newer Scan/Cancel makes this run stop quietly
   const live = () => addCtx === c && c.scan && c.scanId === token;

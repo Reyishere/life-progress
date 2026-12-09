@@ -1,10 +1,10 @@
 {
-  "build": 60,
-  "file": "updates/life-progress-60.zip",
-  "sha256": "a480d617a0487fd2f8da749185272dcffe682ff5997bc03cbc80ebed2abd5ebe",
+  "build": 61,
+  "file": "updates/life-progress-61.zip",
+  "sha256": "d4b744a9ed0ad8ef4d2710fd31cd096a99b7ce2f21577b123735ae655d118c26",
   "minShell": 1,
   "shell": {
-    "code": 4,
-    "url": "https://github.com/Reyishere/life-progress/releases/download/app-4/life-progress-4.apk"
+    "code": 5,
+    "url": "https://github.com/Reyishere/life-progress/releases/download/app-5/life-progress-5.apk"
   }
 }
