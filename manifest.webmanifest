@@ -1,7 +1,7 @@
 {
-  "name": "Life Progress",
-  "short_name": "Life Progress",
-  "description": "Track goals, habits, food, mood and your life progress, with an AI coach.",
+  "name": "Formator",
+  "short_name": "Formator",
+  "description": "Track goals, habits, food, mood and your progress, with an AI coach.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

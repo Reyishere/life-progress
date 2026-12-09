@@ -201,13 +201,13 @@ async function exportPhotos() {
     if (rec) out.push({ ...p, full: await blobToB64(rec.full), thumb: await blobToB64(rec.thumb) });
   }
   const blob = new Blob([JSON.stringify({ app: 'life-progress-photos', exported: new Date().toISOString(), photos: out })], { type: 'application/json' });
-  if (await downloadBlob(blob, `life-progress-photos-${dkey()}.json`) === false) return;
+  if (await downloadBlob(blob, `formator-photos-${dkey()}.json`) === false) return;
   state.meta.lastPhotoBackup = dkey(); save();
 }
 async function importPhotos(file) {
   try {
     const data = JSON.parse(await file.text());
-    if (data?.app !== 'life-progress-photos' || !Array.isArray(data.photos)) throw new Error('Not a Life Progress photo backup');
+    if (data?.app !== 'life-progress-photos' || !Array.isArray(data.photos)) throw new Error('Not a Formator photo backup');
     let added = 0;
     try {
       for (const p of data.photos) {

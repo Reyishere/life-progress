@@ -1,4 +1,4 @@
-"""Prepare a release of Life Progress for the Android app.
+"""Prepare a release of Formator for the Android app.
 
 1. Copies the web files listed in sw.js into native/www (what the next APK will contain).
 2. Writes updates/life-progress-<build>.zip and updates/app.json, which installed apps download by themselves.

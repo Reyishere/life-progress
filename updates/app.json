@@ -1,10 +1,10 @@
 {
-  "build": 62,
-  "file": "updates/life-progress-62.zip",
-  "sha256": "f584ab8858e954cf7573464af1417eacae7396dd9387f5ebee72568d853aba53",
+  "build": 63,
+  "file": "updates/life-progress-63.zip",
+  "sha256": "5615de7333b849dd1f98050b71c61815e30541ae6926154c523156c1cd48c279",
   "minShell": 1,
   "shell": {
-    "code": 5,
-    "url": "https://github.com/Reyishere/life-progress/releases/download/app-5/life-progress-5.apk"
+    "code": 6,
+    "url": "https://github.com/Reyishere/life-progress/releases/download/app-6/formator-6.apk"
   }
 }

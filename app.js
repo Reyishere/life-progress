@@ -134,7 +134,7 @@ function setDraft(key, val) {
 function backupFile() {
   const { photos: _photos, ...data } = state; // photos have their own backup (Physique page)
   const blob = new Blob([JSON.stringify({ app: 'life-progress', exported: new Date().toISOString(), ...data }, null, 2)], { type: 'application/json' });
-  return { blob, name: `life-progress-backup-${dkey()}.json` };
+  return { blob, name: `formator-backup-${dkey()}.json` };
 }
 function downloadBlob(blob, name) { // in the Android app: a promise, false when not saved
   if (NATIVE) return nativeSave(blob, name);
@@ -1127,7 +1127,7 @@ views.settings.after = () => {
     if (!file) return;
     try {
       const data = JSON.parse(await file.text());
-      if (!data || typeof data !== 'object' || !Array.isArray(data.goals)) throw new Error('Not a Life Progress backup');
+      if (!data || typeof data !== 'object' || !Array.isArray(data.goals)) throw new Error('Not a Formator backup');
       if (!confirm('Replace all current data with this backup?')) return;
       // Photos live on this device and have their own backup, so keep the current ones.
       state = { ...normalize(data), photos: state.photos || [] };
@@ -1279,7 +1279,7 @@ const actions = {
     const { blob, name } = backupFile();
     try {
       if (NATIVE) await nativeShare(blob, name);
-      else await navigator.share({ files: [new File([blob], name, { type: 'application/json' })], title: 'Life Progress backup' });
+      else await navigator.share({ files: [new File([blob], name, { type: 'application/json' })], title: 'Formator backup' });
       markBackedUp();
     } catch (e) { if (e.name !== 'AbortError' && !/cancel/i.test(e.message) && await downloadBlob(blob, name) !== false) markBackedUp(); }
   },

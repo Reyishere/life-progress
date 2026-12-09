@@ -1,4 +1,4 @@
-"""Local server for Life Progress.
+"""Local server for Formator.
 
 Serves this folder at http://localhost:8765 and tells the browser not to cache
 the files, so app updates show up on a normal refresh.
@@ -45,11 +45,11 @@ if __name__ == "__main__":
     try:
         httpd = ExclusiveServer(("localhost", PORT), handler)
     except OSError:
-        # Port taken: most likely Life Progress is already running, which is fine.
-        print(f"Life Progress is already running at http://localhost:{PORT}")
+        # Port taken: most likely Formator is already running, which is fine.
+        print(f"Formator is already running at http://localhost:{PORT}")
         raise SystemExit(0)
     with httpd:
-        print(f"Life Progress is running at http://localhost:{PORT}")
+        print(f"Formator is running at http://localhost:{PORT}")
         print("Keep this window open while you use the app. Close it to stop.")
         try:
             httpd.serve_forever()

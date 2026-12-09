@@ -226,7 +226,7 @@ function gcalLink({ title, details, time, days }) {
   const p = new URLSearchParams({
     action: 'TEMPLATE', text: title, dates: `${f(start)}/${f(end)}`, recur,
     ctz: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    details: `${details}\n\nOpen Life Progress: ${appUrl}#today`,
+    details: `${details}\n\nOpen Formator: ${appUrl}#today`,
   });
   return 'https://calendar.google.com/calendar/render?' + p.toString();
 }
@@ -249,7 +249,7 @@ function habitReminderSheet(h) {
   reminderSheet({ title: h.name, time: h.reminder, days: s.type === 'days' ? s.days : null, details: `Habit reminder: ${h.name}${hTarget(h) > 1 ? ` (${hTarget(h)} ${h.unit || ''})` : ''}` });
 }
 const REMINDER_PRESETS = [
-  { title: 'Evening check-in', time: '21:00', details: 'Tick off your habits, log food and mood in Life Progress.' },
+  { title: 'Evening check-in', time: '21:00', details: 'Tick off your habits, log food and mood in Formator.' },
   { title: 'Morning weigh-in', time: '07:00', details: 'Weigh yourself before breakfast and log it.' },
   { title: 'Weekly review', time: '19:00', days: [6], details: 'Take 10 minutes for your weekly review.' },
   { title: 'Log your sleep', time: '08:00', details: 'Log last night’s sleep and how you feel.' },

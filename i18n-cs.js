@@ -13,7 +13,7 @@ registerCs({
   // ---------- Navigation & general ----------
   'Today': 'Dnes', 'today': 'dnes', 'Food': 'Jídlo', 'Progress': 'Pokrok', 'Coach': 'Kouč', 'More': 'Více', 'You': 'Ty', 'Habits': 'Návyky', 'Goals': 'Cíle',
   'Physique': 'Postava', 'Journal': 'Deník', 'Weekly review': 'Týdenní přehled', 'Insights': 'Postřehy', 'Life areas': 'Oblasti života', 'Life Areas': 'Oblasti života',
-  'Data': 'Data', 'Sleep & activity': 'Spánek a aktivita', 'Life Progress': 'Life Progress', 'AI Coach': 'AI kouč', 'Monthly report': 'Měsíční zpráva',
+  'Data': 'Data', 'Sleep & activity': 'Spánek a aktivita', 'Life Progress': 'Formator', 'Formator': 'Formator', 'AI Coach': 'AI kouč', 'Monthly report': 'Měsíční zpráva',
   'Save': 'Uložit', 'Cancel': 'Zrušit', 'Delete': 'Smazat', 'Remove': 'Odebrat', 'Edit': 'Upravit', 'Close': 'Zavřít', 'Back to list': 'Zpět na seznam', 'Next': 'Další', 'Add': 'Přidat',
   'New': 'Nový', 'All': 'Vše', 'Custom': 'Vlastní', 'Search': 'Hledat', 'Send': 'Odeslat', 'Keep': 'Ponechat', 'Not now': 'Teď ne', 'Manage': 'Spravovat',
   'Previous day': 'Předchozí den', 'Next day': 'Další den', 'Prev': 'Předchozí', 'never': 'nikdy', 'Date': 'Datum', 'Day': 'Den', 'Days': 'Dny', 'Time': 'Čas', 'Name': 'Název',
@@ -290,7 +290,7 @@ registerCs({
   'No product with this barcode. Add it in the Manual tab (with the barcode) and it will be remembered.': 'Produkt s tímto kódem nenalezen. Přidej ho v záložce Ručně (i s kódem) a zapamatuje se.',
   'Couldn’t read the label. Try a sharper, closer photo.': 'Tabulku se nepodařilo přečíst. Zkus ostřejší fotku zblízka.', 'No food found in the photo.': 'Na fotce nebylo nalezeno žádné jídlo.',
   'No food found in the description.': 'V popisu nebylo nalezeno žádné jídlo.', 'The AI declined to analyze this photo.': 'AI odmítla analyzovat tuto fotku.', 'The AI declined to estimate this.': 'AI odmítla tento odhad.',
-  'Not a Life Progress backup': 'Toto není záloha Life Progress', 'Not a Life Progress photo backup': 'Toto není záloha fotek Life Progress', 'Photo backup': 'Záloha fotek',
+  'Not a Formator backup': 'Toto není záloha Formatoru', 'Not a Formator photo backup': 'Toto není záloha fotek Formatoru', 'Photo backup': 'Záloha fotek',
 }, [
   // ---------- Patterns for texts with numbers ----------
   [/^Last backup: (.+)$/, (_, x) => `Poslední záloha: ${T(x)}`],
