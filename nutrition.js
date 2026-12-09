@@ -558,29 +558,81 @@ function takeCamera() {
 // Android app 5+: Google's ML Kit scanner, run by the phone itself (real autofocus, fast). The camera in the
 // app's web view (below) stays as the backup: in the browser, or while Google's scanner part is still downloading.
 const mlScanner = () => (typeof NATIVE !== 'undefined' && NATIVE ? window.Capacitor?.Plugins?.BarcodeScanner : null);
-let mlInstalling = false;
+// The scanner screen (S1): the phone's camera runs natively behind the app, ML Kit reads the codes, and the app
+// draws its own frame and buttons on top (light, 1×/2× zoom, type the number, close).
+let mlkCancel = null;
 async function mlScan(c) {
   const bs = mlScanner();
   try {
-    const { available } = await bs.isGoogleBarcodeScannerModuleAvailable();
-    if (!available) { // one-time download by Google Play services; the backup scanner is used meanwhile
-      if (!mlInstalling) { mlInstalling = true; bs.installGoogleBarcodeScannerModule().catch(() => { mlInstalling = false; }); }
-      toast(L2('Getting Google’s scanner ready (one time). Using the basic scanner for now.', 'Připravuji skener od Googlu (jen jednou). Zatím použiju základní skener.'), 4000);
-      return false;
-    }
-    const { barcodes } = await bs.scan({ formats: ['EAN_13', 'EAN_8', 'UPC_A', 'UPC_E'], autoZoom: true });
-    if (addCtx !== c) return true;
-    const vals = (barcodes || []).map(b => (b.rawValue || '').trim()).filter(Boolean);
-    const code = vals.find(validGtin) || vals[0];
-    if (!code) { c.scan = false; renderAdd(); return true; }
-    navigator.vibrate?.(60);
-    await lookupScanned(code);
-    return true;
-  } catch (e) {
-    if (/cancel/i.test(e?.message || '')) { if (addCtx === c) { c.scan = false; renderAdd(); } return true; } // closed with Back
-    console.warn('ML Kit scan failed: ' + (e?.message || e));
-    return false;
-  }
+    let p = await bs.checkPermissions();
+    if (p.camera !== 'granted') p = await bs.requestPermissions();
+    if (p.camera !== 'granted') return false; // the backup scanner explains how to allow the camera
+  } catch { return false; }
+  const torch = await bs.isTorchAvailable().then(r => r.available).catch(() => false);
+  const maxZoom = await bs.getMaxZoomRatio().then(r => r.zoomRatio).catch(() => 1);
+  return new Promise(resolve => {
+    let done = false, sub = null, zoom = 1, hintT = 0;
+    const seen = new Map();
+    const ov = document.createElement('div');
+    ov.id = 'mlk'; ov.className = 'no-tr';
+    ov.innerHTML = `<div class="mlk-top"><button class="mlk-rb" data-mlk="close" aria-label="${L2('Close', 'Zavřít')}">✕</button><span class="mlk-pill">${L2('Scan barcode', 'Skenuj čárový kód')}</span><span class="mlk-rb" style="visibility:hidden"></span></div>
+      <div class="mlk-mid"><div class="mlk-frame"><i class="a"></i><i class="b"></i><i class="c"></i><i class="d"></i><span class="mlk-laser"></span></div>
+        <div class="mlk-pill" id="mlk-hint">${L2('Hold the barcode inside the frame', 'Drž čárový kód v rámečku')}</div></div>
+      <div class="mlk-btns">
+        ${torch ? `<button class="mlk-bb" data-mlk="torch"><span>🔦</span>${L2('Light', 'Světlo')}</button>` : ''}
+        ${maxZoom >= 2 ? `<button class="mlk-bb" data-mlk="zoom"><span id="mlk-z">1×</span>${L2('Zoom', 'Přiblížit')}</button>` : ''}
+        <button class="mlk-bb" data-mlk="type"><span>⌨</span>${L2('Type number', 'Napsat číslo')}</button>
+      </div>`;
+    const d = $('#modal');
+    d.appendChild(ov);
+    document.body.classList.add('mlk-on');
+    const finish = async code => {
+      if (done) return;
+      done = true; mlkCancel = null; clearTimeout(hintT);
+      await sub?.remove().catch(() => {});
+      await bs.stopScan().catch(() => {});
+      document.body.classList.remove('mlk-on');
+      ov.remove();
+      resolve(true);
+      if (addCtx !== c) return;
+      if (code === 'type') { c.scan = false; c.tab = 'search'; renderAdd(); autoFocus($('#fa-sq')); }
+      else if (code) { navigator.vibrate?.(60); await lookupScanned(code); }
+      else { c.scan = false; renderAdd(); }
+    };
+    mlkCancel = () => finish(null);
+    ov.addEventListener('click', async e => {
+      const b = e.target.closest('[data-mlk]');
+      if (!b) return;
+      const a = b.dataset.mlk;
+      if (a === 'close') finish(null);
+      else if (a === 'type') finish('type');
+      else if (a === 'torch') { await bs.toggleTorch().catch(() => {}); b.classList.toggle('on'); }
+      else if (a === 'zoom') { zoom = zoom === 1 ? 2 : 1; await bs.setZoomRatio({ zoomRatio: zoom }).catch(() => {}); $('#mlk-z').textContent = zoom + '×'; b.classList.toggle('on', zoom > 1); }
+    });
+    hintT = setTimeout(() => { const h = $('#mlk-hint'); if (h) h.textContent = L2('Not reading? Try 🔦 Light or 2× zoom, or type the number.', 'Nečte to? Zkus 🔦 světlo nebo 2× zoom, nebo napiš číslo.'); }, 15000);
+    (async () => {
+      try {
+        sub = await bs.addListener('barcodesScanned', r => {
+          for (const x of r.barcodes || []) {
+            const v = (x.rawValue || '').trim();
+            if (!v) continue;
+            const n = (seen.get(v) || 0) + 1;
+            seen.set(v, n);
+            // A code with a correct check digit is taken at once; others (e.g. UPC-E) once read twice.
+            if (validGtin(v) || n >= 2) { finish(v); return; }
+          }
+        });
+        await bs.startScan({ formats: ['EAN_13', 'EAN_8', 'UPC_A', 'UPC_E'], resolution: 2 });
+      } catch (e) {
+        console.warn('Scanner failed: ' + (e?.message || e));
+        if (done) return;
+        done = true; mlkCancel = null; clearTimeout(hintT);
+        await sub?.remove().catch(() => {});
+        document.body.classList.remove('mlk-on'); ov.remove();
+        resolve(false); // fall back to the scanner in the app
+      }
+    })();
+  });
 }
 async function startScan() {
   const c = addCtx;

@@ -1559,3 +1559,30 @@ button.wk-row { cursor: pointer; }
 .pl-lv button { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; padding: 0 14px; border-radius: 12px; border: 0; background: var(--panel-2); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .pl-lv button small { color: var(--muted); }
 .pl-lv button:active, .pl-sports button:active { transform: scale(.97); }
+
+/* Barcode scanner screen (camera runs natively behind the app) */
+body.mlk-on, html:has(body.mlk-on) { background: transparent !important; }
+body.mlk-on::before, body.mlk-on::after { display: none !important; }
+body.mlk-on .app, body.mlk-on #toast { visibility: hidden; }
+body.mlk-on #modal { background: transparent !important; border: 0 !important; box-shadow: none !important; transform: none !important; animation: none !important; }
+body.mlk-on #modal::before { display: none; }
+body.mlk-on #modal::backdrop { background: transparent !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+body.mlk-on #modal > :not(#mlk) { visibility: hidden; }
+#mlk { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; padding: max(18px, env(safe-area-inset-top)) 16px max(26px, env(safe-area-inset-bottom)); color: #fff; font-family: inherit; visibility: visible; }
+.mlk-top { display: flex; align-items: center; justify-content: space-between; }
+.mlk-rb { width: 46px; height: 46px; border-radius: 50%; border: 0; background: rgba(7, 8, 13, .6); color: #fff; font: inherit; font-size: 1.15rem; display: grid; place-items: center; cursor: pointer; }
+.mlk-pill { background: rgba(7, 8, 13, .7); border-radius: 999px; padding: 9px 16px; font-size: .92rem; text-align: center; }
+.mlk-mid { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; }
+.mlk-frame { position: relative; width: min(78vw, 320px); height: min(48vw, 200px); box-shadow: 0 0 0 100vmax rgba(7, 8, 13, .45); border-radius: 16px; }
+.mlk-frame i { position: absolute; width: 38px; height: 38px; border: 0 solid #a3ff5e; }
+.mlk-frame .a { left: 0; top: 0; border-width: 4px 0 0 4px; border-radius: 16px 0 0 0; }
+.mlk-frame .b { right: 0; top: 0; border-width: 4px 4px 0 0; border-radius: 0 16px 0 0; }
+.mlk-frame .c { left: 0; bottom: 0; border-width: 0 0 4px 4px; border-radius: 0 0 0 16px; }
+.mlk-frame .d { right: 0; bottom: 0; border-width: 0 4px 4px 0; border-radius: 0 0 16px 0; }
+.mlk-laser { position: absolute; left: 18px; right: 18px; top: 50%; height: 2px; background: #a3ff5e; box-shadow: 0 0 12px #a3ff5e; animation: mlk-sweep 1.8s ease-in-out infinite alternate; }
+@keyframes mlk-sweep { from { transform: translateY(-60px); } to { transform: translateY(60px); } }
+.mlk-btns { display: flex; justify-content: center; gap: 18px; }
+.mlk-bb { display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; background: none; color: #dfe2ee; font: inherit; font-size: .8rem; cursor: pointer; }
+.mlk-bb span { width: 62px; height: 62px; border-radius: 50%; background: rgba(7, 8, 13, .65); display: grid; place-items: center; font-size: 1.35rem; color: #fff; }
+.mlk-bb.on span { background: #a3ff5e; color: #07080d; }
+.mlk-bb:active span, .mlk-rb:active { transform: scale(.93); }

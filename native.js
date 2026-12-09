@@ -3,7 +3,7 @@
    saving and sharing files, the back button. In a browser or the installed web page this file does nothing.
    Loaded first, so that an error in any other file means "this update is broken" and it is undone. */
 
-const APP_BUILD = 61; // content version; native/release.py checks that it equals the number in sw.js
+const APP_BUILD = 62; // content version; native/release.py checks that it equals the number in sw.js
 const PAGES_URL = 'https://reyishere.github.io/life-progress/';
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 const nativeCall = (plugin, method, options = {}) => window.Capacitor.nativePromise(plugin, method, options);
@@ -120,6 +120,7 @@ if (NATIVE) {
       else if (navStack.at(-1) !== route()) { navStack.push(route()); if (navStack.length > 60) navStack.shift(); }
     });
     App.addListener('backButton', () => {
+      if (typeof mlkCancel === 'function' && mlkCancel) { mlkCancel(); return; } // the barcode scanner screen
       const d = $('#modal');
       if (d.open) { if (d.dispatchEvent(new Event('cancel', { cancelable: true }))) d.close(); }
       else if (typeof coachMenu !== 'undefined' && coachMenu) { coachMenu = false; render(); } // the coach's chat list
