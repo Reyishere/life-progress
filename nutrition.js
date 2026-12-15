@@ -329,7 +329,7 @@ function aiItemsHtml() {
       <span class="fr-name">${esc(it.name)}${it.conf === 'low' ? ' <span class="conf-low" title="Hard to see — check the amount">check</span>' : ''}</span>
       <input type="text" inputmode="decimal" autocomplete="off" class="grams-in" data-fa-ai="grams" data-i="${i}" value="${it.grams}" min="1" step="any" aria-label="grams"><span class="muted small">g</span>
       <span class="fr-meta" id="fa-ai-m${i}">${fmtKcal(it.kcal)} kcal · P ${it.protein} · C ${it.carbs} · F ${it.fat}</span></label>`).join('')}</div>
-    <p class="small muted" style="margin:0">${esc(c.ai.note || '')}</p>
+    <p class="small muted" style="margin:0">${esc(c.ai.note || '')}</p>${typeof sourcesHtml === 'function' ? sourcesHtml(c.ai.sources) : ''}
     <div class="row"><button type="button" class="btn primary" data-fa="ai-add">Add selected</button><span class="muted small" id="fa-ai-total"></span></div>`;
 }
 
@@ -376,10 +376,48 @@ async function readLabelPhoto(blob) {
   return JSON.parse(textOf(msg.content));
 }
 
-async function estimateMeal(text) {
+// Describe it can look things up: when the text names a restaurant, chain or product, Claude searches the web and
+// reads the brand's nutrition table. Web search answers carry citations, which the strict JSON format doesn't allow,
+// so this call asks for the JSON at the end of the answer instead; if that can't be read, the strict call runs with
+// what was found.
+const ESTIMATE_WEB = `
+
+# Looking things up
+You can search the web (web_search) and read pages (web_fetch). When the description names a specific restaurant, chain, café, bakery, menu item or packaged product (for example "bageta z Bageterie Boulevard", "Big Mac", "Pilos tvaroh"), first look up its real nutrition values: prefer the brand's own nutrition or allergen table (PDF menus count), then reliable databases. Use one or two searches and read the best page. Convert the values to per 100 g: if the source gives them per portion, divide by the portion weight (and use that weight as grams when the user ate one portion). For ordinary home-made food, don't search. In the note, say in a few words where the values came from, or that they are estimates.
+
+# Answer format
+After any searching, end your answer with only a JSON object in a \`\`\`json code block, exactly in this shape:
+{"items":[{"name":"...","grams":0,"kcal_100g":0,"protein_100g":0,"carbs_100g":0,"fat_100g":0,"confidence":"high|medium|low"}],"note":"..."}`;
+// The JSON at the end of an answer, checked field by field (null when it isn't usable).
+function parseMealJson(raw) {
+  const blocks = [...String(raw).matchAll(/```(?:json)?\s*([\s\S]*?)```/g)].map(m => m[1]);
+  const last = blocks.at(-1) ?? (String(raw).match(/\{[\s\S]*\}/) || [])[0];
+  if (!last) return null;
+  let d;
+  try { d = JSON.parse(last); } catch { return null; }
+  if (!d || !Array.isArray(d.items)) return null;
+  const numOk = v => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+  const items = d.items.filter(it => it && typeof it.name === 'string' && ['grams', 'kcal_100g', 'protein_100g', 'carbs_100g', 'fat_100g'].every(k => numOk(it[k])))
+    .map(it => ({ ...it, confidence: ['high', 'medium', 'low'].includes(it.confidence) ? it.confidence : 'medium' }));
+  if (d.items.length && !items.length) return null;
+  return { items, note: typeof d.note === 'string' ? d.note : '' };
+}
+async function estimateMeal(text, onStatus = null) {
+  let found = '';
+  if (typeof webOn === 'function' && webOn()) {
+    const msg = await callClaude({
+      system: ESTIMATE_PROMPT + ESTIMATE_WEB,
+      messages: [{ role: 'user', content: text + aiPersonalContext() }],
+      onText: () => {}, effort: 'medium', web: true, onStatus,
+    });
+    if (msg.stop_reason === 'refusal') throw new Error('The AI declined to estimate this.');
+    const raw = textOf(msg.content), data = parseMealJson(raw), sources = sourcesOf(msg.content);
+    if (data) return { ...mealFromAi(data), sources };
+    found = raw.replace(/```[\s\S]*?```/g, '').trim().slice(0, 4000); // the answer wasn't usable JSON: pass on what it found
+  }
   const msg = await callClaude({
     system: ESTIMATE_PROMPT,
-    messages: [{ role: 'user', content: text + aiPersonalContext() }],
+    messages: [{ role: 'user', content: text + aiPersonalContext() + (found ? `\n\nWhat was found on the web about these foods (use these values if they fit):\n${found}` : '') }],
     onText: () => {},
     effort: 'medium',
     format: { type: 'json_schema', schema: MEAL_SCHEMA },
@@ -993,7 +1031,10 @@ async function runEstimate() {
   if (!text) { toast('Describe what you ate first'); return; }
   c.busy = true; c.aiErr = ''; c.ai = null; renderAdd();
   try {
-    const res = await estimateMeal(text);
+    const res = await estimateMeal(text, name => { // show what it's doing while it looks things up
+      const b = $('[data-fa="estimate"]');
+      if (b && addCtx === c) b.textContent = name === 'web_fetch' ? L2('📄 Reading the page…', '📄 Čtu stránku…') : L2('🔎 Searching the web…', '🔎 Hledám na webu…');
+    });
     if (addCtx !== c) return;
     c.ai = res; c.aiSource = 'ai';
     if (!res.items.length) c.aiErr = res.note || 'No food found in the description.';
