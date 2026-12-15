@@ -1586,3 +1586,8 @@ body.mlk-on #modal > :not(#mlk) { visibility: hidden; }
 .mlk-bb span { width: 62px; height: 62px; border-radius: 50%; background: rgba(7, 8, 13, .65); display: grid; place-items: center; font-size: 1.35rem; color: #fff; }
 .mlk-bb.on span { background: #a3ff5e; color: #07080d; }
 .mlk-bb:active span, .mlk-rb:active { transform: scale(.93); }
+/* Coach: where looked-up numbers came from, and the "searching the web" status */
+.msg-src { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; font-size: .78rem; color: var(--muted); }
+.msg-src a { padding: 3px 9px; border-radius: 99px; background: rgba(61, 217, 255, .1); color: #3dd9ff; text-decoration: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.web-status { color: var(--muted); font-size: .9rem; animation: pulse-txt 1.4s ease-in-out infinite; }
+@keyframes pulse-txt { 50% { opacity: .45; } }

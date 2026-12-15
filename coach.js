@@ -30,7 +30,8 @@ function trackSpend(model, u) {
   const usd = ((u.input_tokens || 0) * model.in
     + (u.cache_creation_input_tokens || 0) * model.in * 1.25
     + (u.cache_read_input_tokens || 0) * model.in * 0.1
-    + (u.output_tokens || 0) * model.out) / 1e6;
+    + (u.output_tokens || 0) * model.out) / 1e6
+    + (u.server_tool_use?.web_search_requests || 0) * 0.01; // web search: $10 per 1,000 searches
   const c = aiCfg(), m = monthKey();
   const s = c.spend[m] || { usd: 0, requests: 0 };
   c.spend = { [m]: { usd: s.usd + usd, requests: s.requests + 1 } }; // keep only the current month
@@ -119,6 +120,7 @@ function buildSnapshot() {
   return L.join('\n');
 }
 
+const COACH_WEB = `\n\n# Looking things up\nYou can search the web (web_search) and read pages (web_fetch). When the user names a specific restaurant, chain, café, menu item or packaged product (for example "a baguette from Bageterie Boulevard"), look up its real nutrition values instead of guessing: prefer the brand's own website or its published nutrition/allergen table (PDF menus count), then reliable databases. Use one or two searches, read the best page, and use its numbers for the [[log|...]] line, scaled to the portion. Say in a few words where the numbers came from; if you can't find them, say the numbers are your estimate. Don't search for general nutrition questions you can answer yourself.`;
 const COACH_PERSONA = `You are a warm, practical personal life coach built into the user's "Formator" app, where they track goals, daily habits, mood, a journal, life-area ratings and weekly reviews. Below the instructions you get a summary of their current data.
 
 How to coach:
@@ -164,7 +166,31 @@ const textOf = content => typeof content === 'string' ? content : content.filter
 
 // Each feature passes its own AbortSignal, so a Stop button only stops its own request.
 const abortedError = () => { const err = new Error('aborted'); err.aborted = true; return err; };
-async function callClaude({ system, messages, onText, effort = 'medium', format = null, signal = null }) {
+// Claude's own web search and page reading (run by Anthropic): used by the coach to look up real nutrition values.
+const WEB_TOOLS = () => [
+  { type: 'web_search_20260318', name: 'web_search', max_uses: 3, user_location: { type: 'approximate', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Prague' } },
+  { type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 3, max_content_tokens: 8000 },
+];
+const webOn = () => aiCfg().web !== false;
+// The pages an answer's numbers came from (citations on its text), one per address.
+function sourcesOf(content) {
+  if (!Array.isArray(content)) return [];
+  const seen = new Map();
+  for (const b of content) for (const c of (b.type === 'text' && b.citations) || []) if (c.url && !seen.has(c.url)) seen.set(c.url, { url: c.url, title: c.title || '' });
+  return [...seen.values()].slice(0, 5);
+}
+async function callClaude({ system, messages, onText, effort = 'medium', format = null, signal = null, web = false, onStatus = null }) {
+  try { return await callClaudeOnce({ system, messages, onText, effort, format, signal, web, onStatus }); }
+  catch (e) {
+    // Web search can be switched off for an API organization (Console → Settings → Privacy): answer without it.
+    if (web && !e.aborted && /web[_ ]?(search|fetch)/i.test(`${e.raw || ''} ${e.message || ''}`)) {
+      toast(L2('Web search is off for your API account, answering without it.', 'Hledání na webu je u tvého API účtu vypnuté, odpovím bez něj.'), 5000);
+      return callClaudeOnce({ system, messages, onText, effort, format, signal, web: false, onStatus });
+    }
+    throw e;
+  }
+}
+async function callClaudeOnce({ system, messages, onText, effort = 'medium', format = null, signal = null, web = false, onStatus = null }) {
   const key = getKey();
   if (!key) throw new Error('Add your API key in Coach settings first.');
   const sdk = await loadSdk();
@@ -182,28 +208,43 @@ async function callClaude({ system, messages, onText, effort = 'medium', format 
     cache_control: { type: 'ephemeral' }, // caches the data summary + conversation so follow-ups are cheaper
     system,
     messages,
+    ...(web ? { tools: WEB_TOOLS() } : {}),
   };
   let stream = null, usage = null, servedBy = model;
   const onAbort = () => stream?.abort();
   signal?.addEventListener('abort', onAbort);
   try {
     // Opus/Sonnet: if a safety filter declines, the API retries on a fallback model automatically.
-    stream = model.fallback
-      ? client.beta.messages.stream({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' })
-      : client.messages.stream(params);
-    for await (const ev of stream) {
-      if (ev.type === 'message_start') {
-        usage = { ...ev.message.usage };
-        servedBy = AI_MODELS.find(m => m.id === ev.message.model) || model;
-      } else if (ev.type === 'message_delta' && ev.usage) usage = { ...usage, ...ev.usage };
-      else if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') onText(ev.delta.text);
+    // A long web lookup can pause (stop_reason "pause_turn"): send the paused answer back and the server continues it.
+    const parts = [];
+    let msg = null, container = null;
+    for (let round = 0; round < 4; round++) {
+      const p = { ...params, messages: [...messages, ...parts.map(c => ({ role: 'assistant', content: c }))], ...(container ? { container } : {}) };
+      stream = model.fallback
+        ? client.beta.messages.stream({ ...p, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' })
+        : client.messages.stream(p);
+      for await (const ev of stream) {
+        if (ev.type === 'message_start') {
+          if (usage) trackSpend(servedBy, usage); // the previous round
+          usage = { ...ev.message.usage };
+          servedBy = AI_MODELS.find(m => m.id === ev.message.model) || model;
+        } else if (ev.type === 'message_delta' && ev.usage) usage = { ...usage, ...ev.usage };
+        else if (ev.type === 'content_block_start' && ev.content_block.type === 'server_tool_use') onStatus?.(ev.content_block.name);
+        else if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') onText(ev.delta.text);
+      }
+      msg = await stream.finalMessage();
+      if (msg.container?.id) container = msg.container.id;
+      parts.push(msg.content);
+      if (msg.stop_reason !== 'pause_turn') break;
     }
-    return await stream.finalMessage();
+    return parts.length > 1 ? { ...msg, content: parts.flat() } : msg;
   } catch (e) {
     if (signal?.aborted) throw abortedError();
     const friendly = friendlyError(e, sdk);
     if (friendly === null) throw abortedError();
-    throw new Error(friendly);
+    const err = new Error(friendly);
+    err.raw = e.error?.error?.message || e.message || ''; // the API's own words (used to spot "web search is off")
+    throw err;
   } finally {
     signal?.removeEventListener('abort', onAbort);
     if (usage) trackSpend(servedBy, usage); // also counts stopped/failed answers, which are billed too
@@ -268,12 +309,18 @@ async function sendToCoach(text) {
   try {
     const msg = await callClaude({
       system: [
-        { type: 'text', text: COACH_PERSONA },
+        { type: 'text', text: COACH_PERSONA + (webOn() ? COACH_WEB : '') },
         { type: 'text', text: '# The user’s data\n\n' + c.snapshot },
         ...(c.memory ? [{ type: 'text', text: c.memory }] : []),
       ],
       messages: c.messages.map(m => ({ role: m.role, content: m.role === 'assistant' ? cleanForReplay(m.content) : m.content })),
       signal: ctl.signal,
+      web: webOn(),
+      onStatus: name => {
+        coachPending.status = name === 'web_fetch' ? L2('Reading the page…', 'Čtu stránku…') : L2('Searching the web…', 'Hledám na webu…');
+        const el = $('#coach-pending');
+        if (el && coachPending && !coachPending.text) el.innerHTML = `<span class="web-status">🔎 ${coachPending.status}</span>`;
+      },
       onText: t => {
         coachPending.text += t;
         if (!raf) raf = setTimeout(() => {
@@ -287,7 +334,8 @@ async function sendToCoach(text) {
       c.messages.pop();
       coachError = 'The AI declined to answer that message. Try rephrasing it.';
     } else {
-      c.messages.push({ role: 'assistant', content: msg.content, model: msg.model, date: dkey() });
+      const sources = sourcesOf(msg.content);
+      c.messages.push({ role: 'assistant', content: msg.content, model: msg.model, date: dkey(), ...(sources.length ? { sources } : {}) });
     }
   } catch (e) {
     c.messages.pop(); // drop the unanswered message so the conversation stays valid
@@ -344,12 +392,16 @@ function coachSettings() {
         { value: 'no', label: 'No — only moods, goals, habits, check-ins and reviews', selected: !cfg.includeJournal },
         { value: 'yes', label: 'Yes — also send my last 14 journal entries (better advice)', selected: cfg.includeJournal },
       ] },
+      { name: 'web', label: L2('Look up nutrition values on the web?', 'Hledat nutriční hodnoty na webu?'), type: 'select', options: [
+        { value: 'yes', label: L2('Yes — restaurants and products are looked up (about 1 cent per search)', 'Ano — restaurace a výrobky se dohledají (asi 1 cent za hledání)'), selected: cfg.web !== false },
+        { value: 'no', label: L2('No — the coach estimates', 'Ne — kouč odhaduje'), selected: cfg.web === false },
+      ] },
     ],
     submit: 'Save',
     onSubmit: v => {
       if (v.key && !/^sk-ant-/.test(v.key)) return 'That doesn’t look like an Anthropic API key (it should start with sk-ant-)';
       setKey(v.key);
-      saveAiCfg({ ...aiCfg(), model: v.model, includeJournal: v.includeJournal === 'yes' });
+      saveAiCfg({ ...aiCfg(), model: v.model, includeJournal: v.includeJournal === 'yes', web: v.web !== 'no' });
       render(); toast(v.key ? 'Coach settings saved ✓' : 'API key removed');
     },
   });
@@ -534,7 +586,8 @@ function coachArchive() {
   const c = coachState();
   if (c.messages.some(m => m.role === 'assistant')) {
     const id = c.id || uid(), n = c.messages.length, learn = n > (c.remembered || 0) ? c.messages.slice(c.remembered || 0) : null;
-    state.coachChats = [{ ...c, id, title: c.title || coachChatTitle(c.messages), updated: Date.now(), remembered: n }, ...(state.coachChats || []).filter(x => x.id !== id)].slice(0, 60);
+    const slim = c.messages.map(m => m.role === 'assistant' && Array.isArray(m.content) ? { ...m, content: [{ type: 'text', text: textOf(m.content) }] } : m);
+    state.coachChats = [{ ...c, messages: slim, id, title: c.title || coachChatTitle(c.messages), updated: Date.now(), remembered: n }, ...(state.coachChats || []).filter(x => x.id !== id)].slice(0, 60);
     if (learn && getKey()) rememberChat(learn).catch(() => {}); // the coach keeps the key points (in the background)
   }
   state.coach = { messages: [], snapshot: '', started: '' }; coachError = '';
@@ -556,6 +609,7 @@ function coachActs(text) {
   }).join('\n');
   return { acts, rest };
 }
+const sourcesHtml = src => src?.length ? `<div class="msg-src no-tr"><span>${L2('Sources', 'Zdroje')}:</span>${src.map(x => { let h = x.url; try { h = new URL(x.url).hostname.replace(/^www\./, ''); } catch { /* keep */ } return `<a href="${esc(x.url)}" target="_blank" rel="noopener" title="${esc(x.title)}">${esc(h)}</a>`; }).join('')}</div>` : '';
 function coachMsgHtml(text, mi, done = {}) {
   const { acts, rest } = coachActs(text);
   return renderMd(rest).replace(/<p>@@ACT(\d+)@@<\/p>/g, (_, i) => {
@@ -619,7 +673,7 @@ views.coach = () => {
   const av = '<span class="ai-av" aria-hidden="true">✦</span>';
   const bubbles = c.messages.map((m, i) => m.role === 'user'
     ? `<div class="msg-row me"><div class="msg user">${esc(m.content).replace(/\n/g, '<br>')}</div></div>`
-    : `<div class="msg-row ai">${av}<div class="msg assistant md">${coachMsgHtml(textOf(m.content), i, m.acts)}</div></div>`).join('');
+    : `<div class="msg-row ai">${av}<div class="msg assistant md">${coachMsgHtml(textOf(m.content), i, m.acts)}${sourcesHtml(m.sources)}</div></div>`).join('');
   const pending = coachPending ? `<div class="msg-row ai">${av}<div class="msg assistant md" id="coach-pending">${coachPendingHtml(coachPending.text) || '<span class="typing-dots"><i></i><i></i><i></i></span>'}</div></div>` : '';
   let home = '';
   if (!inChat) {
