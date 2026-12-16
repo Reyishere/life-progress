@@ -91,11 +91,6 @@ views.today = () => {
   if (insight) fy.push(`<a class="fy-card tone-${insight.tone}" href="#insights"><span class="f-icon">${insight.icon}</span><span>${insight.text.replace(/<a [^>]*>|<\/a>/g, '')}</span>${icon('right', 'chev')}</a>`);
 
   return `
-  <div class="today-head no-tr">
-    <div><div class="small muted">${isToday ? `${L2('Today', 'Dnes')} · ${dayLabel(k)}` : k === dkey(addDays(new Date(), -1)) ? L2('Yesterday', 'Včera') : L2('Looking back', 'Zpětně')}</div>
-      <h1>${greet}</h1></div>
-    ${(() => { const dg = typeof dayGrade === 'function' ? dayGrade(k) : null; return dg ? `<span class="gr gr-${dg.g} gr-day" title="${L2('Day grade', 'Známka dne')}">${dg.g}</span>` : ''; })()}
-  </div>
   ${weekStrip('today')}
 
   <div class="card t-rings no-tr">${rings}</div>

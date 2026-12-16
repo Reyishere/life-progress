@@ -1700,3 +1700,5 @@ button.meal-empty { display: flex; align-items: center; justify-content: space-b
 /* Food: space between the calorie card and the tip bar */
 .food-ring { margin-bottom: 12px; }
 .tr-c { font-size: .8rem; } .tr-c small { font-size: .6rem; }
+/* Today starts with the week strip (no greeting header) */
+@media (max-width: 760px) { main:has(> .week-strip[data-page="today"]:first-child) { padding-top: max(12px, env(safe-area-inset-top)); } }
