@@ -1,0 +1,281 @@
+'use strict';
+/* The other pages in Food's style: Habits, Goals, Sleep and activity, Journal, Physique, Insights, Weekly review.
+   Calm dark cards, thin rings for "how far today", slim bars for progress, grade chips where there are grades,
+   no coloured badge next to the title. The logic (forms, actions, streaks, forecasts) is reused from the older
+   pages; only the layout is new. Texts in both languages (L2). */
+
+['habits', 'goals', 'activity', 'photos', 'journal', 'review', 'insights', 'settings'].forEach(r => delete PAGE_BADGES[r]);
+
+const P2_TONE = { good: '#a3ff5e', info: '#3dd9ff', warn: '#ffb341', bad: '#ff5c7a' };
+// A thin ring with a value in the middle (the same look as the calorie ring on Food).
+function p2Ring(p, col, center, sub, attrs = '') {
+  const R = 34, L = 2 * Math.PI * R;
+  return `<button type="button" class="fr-tap p2-r" ${attrs}>
+    <svg viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="${R}" class="fr-track"/>
+      ${p > 0 ? `<circle cx="42" cy="42" r="${R}" class="fr-fill" style="stroke:${col}" stroke-dasharray="${(L * Math.min(1, p)).toFixed(1)} ${L.toFixed(1)}" transform="rotate(-90 42 42)"/>` : ''}</svg>
+    <span class="fr-c"><b class="num">${center}</b>${sub ? `<small class="num">${sub}</small>` : ''}</span></button>`;
+}
+const p2Bar = (p, col) => `<div class="mc-bar p2-bar"><i style="width:${(Math.max(0, Math.min(1, p)) * 100).toFixed(1)}%;background:${col}"></i></div>`;
+const p2Head = (title, right = '') => `<div class="page-head p2-head"><div><h1>${title}</h1></div>${right}</div>`;
+const p2Add = (action, label) => `<button type="button" class="icon-btn p2-add" data-action="${action}" aria-label="${label}">${icon('plus')}</button>`;
+
+/* ---------- Habits ---------- */
+views.habits = () => {
+  const today = dkey(), days = lastNDays(7);
+  if (!state.habits.length) return p2Head(L2('Habits', 'Návyky'), p2Add('add-habit', L2('New habit', 'Nový návyk')))
+    + `<div class="card">${emptyState({ emoji: '🌱', title: L2('No habits yet', 'Zatím žádné návyky'), text: L2('Ideas: “Drink water” (8 glasses), “Read 20 pages”, “Gym” (3× per week), “No phone after 22:00”.', 'Nápady: „Pít vodu“ (8 sklenic), „Číst 20 stran“, „Posilovna“ (3× týdně), „Bez mobilu po 22:00“.'), action: 'add-habit', label: L2('Add your first habit', 'Přidat první návyk') })}</div>` + remindersCard();
+  const due = state.habits.filter(h => hDue(h, today)), done = due.filter(h => hDone(h, today));
+  const wk = weekDays(weekStart()).filter(d => d <= today);
+  const rate = avg(state.habits.map(h => habitRateIn(h, wk)).filter(v => v != null));
+  const best = state.habits.reduce((m, h) => streak(h) > streak(m) ? h : m, state.habits[0]), bs = streak(best);
+  const row = h => {
+    const t = hTarget(h), c = hCount(h, today), on = c >= t, s = streak(h), sc = hSched(h);
+    const sub = [scheduleText(h), t > 1 && c ? `${c}/${t}` : '', sc.type === 'weekly' ? `${weekCount(h, today)}/${sc.times} ${L2('this week', 'tento týden')}` : '']
+      .filter(Boolean).join(' · ');
+    return `<div class="hb-row ${on ? 'on' : ''}">
+      <button type="button" class="hb-check" data-action="toggle-habit" data-id="${h.id}" data-date="${today}" ${t > 1 && !on ? 'data-inc="1"' : ''} aria-pressed="${on}">${on ? icon('check') : t > 1 && c ? `<b class="num">${c}</b>` : ''}</button>
+      <button type="button" class="hb-name" data-action="edit-habit" data-id="${h.id}"><b class="no-tr">${h.icon ? esc(h.icon) + ' ' : ''}${esc(h.name)}</b><small>${s ? `<span class="hb-fl">🔥 ${s}${sc.type === 'weekly' ? ' ' + L2('wk', 'týd.') : ''}</span> · ` : ''}${sub}</small></button>
+      <div class="hb-sq">${days.map(k => {
+        const cc = hCount(h, k), d = cc >= t, du = hDue(h, k) || d;
+        return `<button type="button" class="${d ? 'on' : cc ? 'part' : !du ? 'rest' : ''} ${k === today ? 'today' : ''}" data-action="toggle-habit" data-id="${h.id}" data-date="${k}" title="${fmtDate(k, { weekday: 'short', day: 'numeric', month: 'short' })}" aria-label="${fmtDate(k)}"></button>`;
+      }).join('')}</div>
+    </div>`;
+  };
+  return p2Head(L2('Habits', 'Návyky'), p2Add('add-habit', L2('New habit', 'Nový návyk'))) + `
+  <div class="card p2-side">
+    ${p2Ring(due.length ? done.length / due.length : 0, '#a3ff5e', `${done.length}/${due.length}`, L2('today', 'dnes'))}
+    <div class="p2-st"><b>${!due.length ? L2('Nothing due today', 'Dnes nic na řadě') : done.length === due.length ? L2('All done today 🎉', 'Dnes vše hotovo 🎉') : L2(`${due.length - done.length} left today`, `Dnes zbývá ${due.length - done.length}`)}</b>
+      <span class="small muted num">${rate != null ? `${Math.round(rate * 100)} % ${L2('this week', 'tento týden')}` : ''}</span>
+      ${bs ? `<span class="small muted">${L2('Best streak', 'Nejdelší série')} <b class="hb-fl">🔥 ${bs}</b> · <span class="no-tr">${esc(best.name)}</span></span>` : ''}</div>
+  </div>
+  <div class="card hb-list">
+    <div class="hb-days"><span></span><span></span><div class="hb-sq">${days.map(k => `<span>${parseKey(k).toLocaleDateString(LANG === 'cs' ? 'cs-CZ' : 'en-GB', { weekday: 'narrow' })}</span>`).join('')}</div></div>
+    ${state.habits.map(row).join('')}
+  </div>
+  <p class="small muted p2-note">${L2('Tap the box to tick today, a square for another day, the name to edit.', 'Ťukni na políčko pro dnešek, na čtvereček pro jiný den, na název pro úpravu.')}</p>
+  ${remindersCard()}`;
+};
+
+/* ---------- Goals ---------- */
+const gNum = v => { const n = num(v) ?? 0; return Math.abs(n) >= 1000 ? fmtKcal(n) : String(round(n, 2)).replace('.', LANG === 'cs' ? ',' : '.'); };
+const GOAL_WORDS = {
+  reached: ['Target reached', 'Cíl splněn'], ontrack: ['On track', 'Podle plánu'], pace: ['Moving forward', 'Postupuje'], behind: ['A bit behind', 'Trochu pozadu'],
+  stalled: ['No progress lately', 'Poslední dobou stojí'], overdue: ['Past the deadline', 'Po termínu'], early: ['Just started', 'Teprve začíná'],
+};
+views.goals = () => {
+  const match = g => goalFilter === 'all' || g.areaId === goalFilter;
+  const active = state.goals.filter(g => !g.done && match(g)), done = state.goals.filter(g => g.done && match(g));
+  const w = typeof weightInfo === 'function' ? weightInfo() : null;
+  const fmtW = v => String(v).replace('.', LANG === 'cs' ? ',' : '.');
+  const card = g => {
+    const p = goalPct(g), f = goalForecast(g), tone = g.done ? 'good' : GOAL_STATUS[f.status]?.tone || 'info', col = P2_TONE[tone];
+    const u = g.unit ? ' ' + esc(g.unit) : '', log = [...(g.log || [])].reverse();
+    const dl = g.deadline ? daysBetween(dkey(), g.deadline) : null;
+    const when = g.deadline ? `${L2('by', 'do')} ${fmtDate(g.deadline)}${!g.done && dl >= 0 ? ` · ${dl === 0 ? L2('today', 'dnes') : L2(`${dl} days left`, `zbývá ${dl} d`)}` : ''}` : '';
+    return `<div class="card g2 ${g.done ? 'done' : ''}">
+      <div class="g2-top"><button type="button" class="g2-t" data-action="edit-goal" data-id="${g.id}"><b class="no-tr">${esc(g.title)}</b>${g.why ? `<small class="no-tr">${esc(g.why)}</small>` : ''}</button><b class="num g2-p" style="color:${col}">${Math.round(p * 100)} %</b></div>
+      ${p2Bar(p, col)}
+      <div class="small muted num g2-m"><span>${gNum(g.current)} / ${gNum(g.target)}${u}</span>${when ? `<span>${when}</span>` : ''}</div>
+      <div class="g2-foot">
+        ${g.done ? `<span class="g2-st" style="--c:${col}">🎉 ${L2('Achieved', 'Splněno')}${g.doneDate ? ' · ' + fmtDate(g.doneDate) : ''}</span><span class="spacer"></span><button class="btn sm ghost" data-action="toggle-goal" data-id="${g.id}">↺ ${L2('Reopen', 'Znovu otevřít')}</button>`
+          : `<span class="g2-st" style="--c:${col}">${L2(...GOAL_WORDS[f.status] || GOAL_WORDS.pace)}</span><span class="spacer"></span>
+             <button class="icon-btn g2-ok" data-action="toggle-goal" data-id="${g.id}" aria-label="${L2('Mark achieved', 'Označit jako splněný')}">✓</button>
+             <button class="btn sm primary" data-action="log-goal" data-id="${g.id}">+ ${L2('Update', 'Zapsat')}</button>`}
+      </div>
+      ${log.length ? `<details class="g2-log"><summary class="small muted">${L2('History', 'Historie')} (${log.length})</summary><ul class="log">${log.slice(0, 20).map(l => `<li><span class="muted">${fmtDate(l.date)}</span><b>${round(l.value, 2)}</b><span class="no-tr">${esc(l.note || '')}</span></li>`).join('')}</ul>
+        <button class="btn sm ghost danger" data-action="del-goal" data-id="${g.id}">${L2('Delete goal', 'Smazat cíl')}</button></details>` : ''}
+    </div>`;
+  };
+  const areas = state.areas.filter(a => state.goals.some(g => g.areaId === a.id));
+  return p2Head(L2('Goals', 'Cíle'), p2Add('add-goal', L2('New goal', 'Nový cíl'))) + `
+  ${areas.length ? `<div class="chips p2-chips"><button class="chip-btn ${goalFilter === 'all' ? 'on' : ''}" data-action="goal-filter" data-id="all">${L2('All', 'Vše')}</button>
+    ${areas.map(a => `<button class="chip-btn ${goalFilter === a.id ? 'on' : ''}" data-action="goal-filter" data-id="${a.id}"><span class="no-tr">${esc(a.name)}</span></button>`).join('')}</div>` : ''}
+  ${w?.goal != null && goalFilter === 'all' ? `<button type="button" class="card g2 g2-w" data-action="you-goal">
+      <div class="g2-top"><span class="g2-t"><b>${L2('Weight', 'Váha')} ${fmtW(w.goal)} kg</b><small>${L2('from You', 'z Ty')} · ${L2('now', 'teď')} ${fmtW(w.now)} kg</small></span><b class="num g2-p" style="color:var(--accent)">${Math.round(w.p * 100)} %</b></div>
+      ${p2Bar(w.p, 'var(--accent)')}
+      <div class="small muted num g2-m"><span>${L2('Start', 'Start')} ${fmtW(w.start)} kg</span><span>${w.reached ? L2('Goal reached 🎉', 'Cíl splněn 🎉') : w.weeks ? L2(`about ${w.weeks} weeks to go`, `zhruba ${w.weeks} týdnů`) : ''}</span></div>
+    </button>` : ''}
+  ${active.length ? active.map(card).join('') : `<div class="card">${emptyState({ emoji: '🎯', title: L2('No goals yet', 'Zatím žádné cíle'), text: L2('Try something like “Run 100 km this month” or “Save €5,000”.', 'Zkus třeba „Uběhnout 100 km tento měsíc“ nebo „Ušetřit 50 000 Kč“.'), action: 'add-goal', label: L2('New goal', 'Nový cíl') })}</div>`}
+  ${done.length ? `<details class="p2-done"><summary class="set-h">${L2('Achieved', 'Splněné')} 🎉 (${done.length})</summary>${done.map(card).join('')}</details>` : ''}`;
+};
+
+/* ---------- Sleep and activity ---------- */
+const CARDIO_CS = { run: 'Běh', walk: 'Chůze', bike: 'Kolo', swim: 'Plavání', hike: 'Turistika', gym: 'Kardio stroj', sport: 'Sport / hra', other: 'Jiné' };
+views.activity = () => {
+  const k = activityDate, s = act().sleep[k], h = sleepHours(k), steps = stepsOn(k), cs = cardioOn(k);
+  const days14 = lastNDays(14), last7 = lastNDays(7);
+  const sleepVals = days14.map(sleepHours), stepVals = days14.map(d => stepsOn(d) || null);
+  const avgSleep = avg(last7.map(sleepHours).filter(v => v != null)), avgSteps = avg(last7.map(stepsOn).filter(Boolean));
+  const weekMin = last7.reduce((t, d) => t + cardioMin(d), 0);
+  const label = d => parseKey(d).toLocaleDateString(LANG === 'cs' ? 'cs-CZ' : 'en-GB', { weekday: 'narrow' });
+  const hm = v => fmtHM(v).replace(/m$/, '').replace(' ', ' ');
+  const QW = [['Terrible', 'Hrozně'], ['Poor', 'Špatně'], ['Okay', 'Ujde to'], ['Good', 'Dobře'], ['Great', 'Skvěle']];
+  return p2Head(L2('Sleep and activity', 'Spánek a aktivita')) + weekStrip('activity') + `
+  <div class="card food-ring p2-sleep">
+    ${p2Ring(h != null ? h / sleepGoal() : 0, '#8b87f7', h != null ? hm(h) : '–', `/ ${sleepGoal()} h ${L2('sleep', 'spánku')}`, 'data-action="act-sleep"')}
+    ${s ? `<div class="p2-sl num"><span>🛏 ${s.bed}</span><span>⏰ ${s.wake}</span><span>${SLEEP_Q[(s.q || 3) - 1]} ${L2(...QW[(s.q || 3) - 1])}</span></div>`
+      : `<button type="button" class="btn sm primary p2-center" data-action="act-sleep">${L2('Log sleep', 'Zapsat spánek')}</button>`}
+    <p class="small muted p2-center num">${L2('7-day average', 'Průměr 7 dní')} ${avgSleep ? fmtHM(avgSleep) : '–'}</p>
+  </div>
+
+  <button type="button" class="card p2-line" data-action="act-steps">
+    <div class="row"><span class="yl-ic" style="--c:#3dd9ff">👟</span><span class="p2-lt"><b>${L2('Steps', 'Kroky')}</b><small class="muted">${L2('7-day average', 'Průměr 7 dní')} ${avgSteps ? fmtKcal(avgSteps) : '–'}</small></span>
+      <span class="p2-lv num"><b>${steps ? fmtKcal(steps) : '–'}</b><small> / ${fmtKcal(stepsGoal())}</small></span></div>
+    ${p2Bar(steps / stepsGoal(), '#3dd9ff')}
+  </button>
+  ${NATIVE && !hcState().on ? `<button type="button" class="chip-btn p2-hc" data-action="health-open">❤ ${L2('Fill in steps from Samsung Health', 'Doplňovat kroky ze Samsung Health')}</button>`
+    : NATIVE && hcState().last ? `<p class="small muted hc-line p2-hc">❤ Samsung Health · ${L2('synced', 'načteno')} ${hcTime(new Date(hcState().last))} <button type="button" class="chip-btn" data-action="health-sync">↻ ${L2('Sync', 'Načíst')}</button></p>` : ''}
+
+  ${trainingCard(k)}
+  <div class="card p2-cardio">
+    <div class="card-head"><h2>${L2('Cardio and training', 'Kardio a trénink')}</h2><button class="btn sm" data-action="act-cardio">${icon('plus')} ${L2('Add', 'Přidat')}</button></div>
+    ${cs.filter(c => !c.plan).length ? cs.filter(c => !c.plan).map(c => { const t = CARDIO.find(x => x.id === c.type) || CARDIO.at(-1); return `<button class="entry-row" data-action="act-cardio-edit" data-id="${c.id}">
+        <span class="er-main"><span>${t.icon} ${c.note ? `<span class="no-tr">${esc(c.note)}</span>` : `<span class="no-tr">${L2(t.name, CARDIO_CS[t.id] || t.name)}</span>`}</span><span class="small muted">${c.min} min${c.km ? ` · ${c.km} km · ${fmtPace(c)}` : ''}</span></span><span class="num er-kcal">~${c.kcal} kcal</span></button>`; }).join('')
+      : `<p class="muted small" style="margin:0">${L2('Nothing else logged for this day.', 'Na tento den nic dalšího.')}</p>`}
+    <div class="row small muted num" style="margin-top:10px"><span>${L2('Last 7 days', 'Posledních 7 dní')}: <b>${weekMin} min</b></span><span class="spacer"></span><span>${L2('goal', 'cíl')} 150 min</span></div>
+    ${p2Bar(weekMin / 150, '#ff5c7a')}
+  </div>
+
+  ${sleepVals.some(v => v != null) ? fold(L2('Sleep, last 14 nights', 'Spánek, posledních 14 nocí'), columnChart(days14.map((d, i) => ({ name: label(d), value: sleepVals[i] != null ? r1(sleepVals[i]) : null, label: true, title: `${fmtDate(d)}: ${fmtHM(sleepVals[i])}` })), { max: Math.max(10, ...sleepVals.filter(Boolean)), fmt: v => r1(v), color: '#8b87f7' })) : ''}
+  ${stepVals.some(Boolean) ? fold(L2('Steps, last 14 days', 'Kroky, posledních 14 dní'), columnChart(days14.map((d, i) => ({ name: label(d), value: stepVals[i], label: false, title: `${fmtDate(d)}: ${fmtKcal(stepVals[i] || 0)}` })), { max: Math.max(stepsGoal() * 1.25, ...stepVals.filter(Boolean)), fmt: v => Math.round(v / 1000) + 'k', color: '#3dd9ff' })) : ''}
+  <div class="card link-list you-links"><a href="#activity" data-action="act-goals"><span class="yl-ic" style="--c:#8b87f7">${icon('target')}</span><span>${L2('Goals', 'Cíle')}<br><span class="small muted">${L2(`Sleep ${sleepGoal()} h · ${fmtKcal(stepsGoal())} steps`, `Spánek ${sleepGoal()} h · ${fmtKcal(stepsGoal())} kroků`)}</span></span>${icon('right', 'chev')}</a></div>
+  <p class="small muted p2-note">${L2('Burned calories are estimates. Planned trainings raise that day’s calorie goal.', 'Spálené kalorie jsou odhad. Naplánované tréninky zvyšují kalorický cíl toho dne.')}</p>`;
+};
+
+/* ---------- Journal ---------- */
+const journalAfter = views.journal.after;
+views.journal = () => {
+  const saved = state.journal[journalDate] || {};
+  const draft = getDraft('j:' + journalDate), moodDraft = getDraft('jm:' + journalDate);
+  const e = { ...saved, ...(draft != null ? { text: draft } : {}), ...(moodDraft ? { mood: moodDraft } : {}) };
+  const hasDraft = draft != null && draft !== (saved.text || '');
+  const entries = Object.keys(state.journal).filter(journalHas).sort().reverse()
+    .filter(k => !journalQuery || (state.journal[k].text || '').toLowerCase().includes(journalQuery.toLowerCase()));
+  const st = journalStreak(), MW = [['Awful', 'Hrozně'], ['Bad', 'Špatně'], ['Okay', 'Ujde to'], ['Good', 'Dobře'], ['Great', 'Skvěle']];
+  return p2Head(L2('Journal', 'Deník'), st ? `<span class="p2-pill num">🔥 ${st} ${L2(st === 1 ? 'day' : 'days', st === 1 ? 'den' : st < 5 ? 'dny' : 'dní')}</span>` : '') + `
+  <form id="journal-form" class="p2-jform">
+    <div class="card">
+      <div class="row j2-top"><b>${journalDate === dkey() ? L2('How was today?', 'Jaký byl dnešek?') : `<span class="no-tr">${dayLabel(journalDate)}</span>`}</b><span class="spacer"></span>
+        <span class="j2-date">${dateInputHtml({ id: 'j-date', value: journalDate, max: dkey() })}</span></div>
+      <div class="moods j2-moods">${MOODS.map(m => `<label><input type="radio" name="mood" value="${m.v}" ${e.mood === m.v ? 'checked' : ''}><span class="mood ${e.mood === m.v ? 'on' : ''}" title="${L2(...MW[m.v - 1])}">${m.e}<small>${L2(...MW[m.v - 1])}</small></span></label>`).join('')}</div>
+    </div>
+    <div class="card">
+      <textarea name="text" rows="6" class="j2-text" placeholder="${L2('What happened? What are you grateful for? What did you learn?', 'Co se stalo? Za co jsi vděčný? Co ses naučil?')}">${esc(e.text || '')}</textarea>
+      ${hasDraft ? `<p class="small draft-note" style="margin:6px 0 0">✎ ${L2('Draft restored. Tap Save to keep it.', 'Obnovený koncept. Ulož ho tlačítkem Uložit.')}</p>` : ''}
+      <div class="row" style="margin-top:10px"><button class="btn primary" type="submit">${L2('Save', 'Uložit')}</button><span class="spacer"></span>
+        ${journalHas(journalDate) ? `<button type="button" class="btn ghost danger sm" data-action="del-entry">${L2('Delete', 'Smazat')}</button>` : ''}</div>
+    </div>
+  </form>
+  <div class="set-h p2-sec">${L2('Earlier', 'Dřívější')} <span class="num">(${entries.length})</span></div>
+  <input type="search" id="j-search" class="p2-search" placeholder="${L2('Search entries…', 'Hledat v zápisech…')}" value="${esc(journalQuery)}">
+  ${entries.length ? entries.slice(0, 60).map(k => {
+    const j = state.journal[k], m = MOODS.find(x => x.v === j.mood);
+    return `<a href="#journal" class="card j2-entry" data-action="open-entry" data-date="${k}">
+      <div class="row"><b class="no-tr">${dayLabel(k)}</b><span class="spacer"></span>${m ? `<span class="j2-m">${m.e}</span>` : ''}</div>
+      ${j.text ? `<p class="small muted no-tr">${esc(j.text.length > 160 ? j.text.slice(0, 160) + '…' : j.text)}</p>` : ''}</a>`;
+  }).join('') : `<p class="muted small">${L2('No entries yet.', 'Zatím žádné zápisy.')}</p>`}`;
+};
+views.journal.after = journalAfter;
+
+/* ---------- Physique: the weight goal next to the photos ---------- */
+const photosBase = views.photos;
+views.photos = () => {
+  const html = photosBase(), w = typeof weightInfo === 'function' ? weightInfo() : null;
+  const fmtW = v => String(v).replace('.', LANG === 'cs' ? ',' : '.');
+  const n = photoDates().length;
+  const card = `<div class="card p2-phw">
+    ${w ? `<div class="row num"><span class="p2-lt"><b>${fmtW(w.now)} kg</b><small class="muted">${L2('now', 'teď')}${n ? ` · ${n} ${L2(n === 1 ? 'photo day' : 'photo days', n === 1 ? 'den s fotkami' : 'dnů s fotkami')}` : ''}</small></span><span class="spacer"></span>
+      ${w.goal != null ? `<b style="color:var(--accent)">${Math.round(w.p * 100)} %</b>` : ''}</div>
+      ${w.goal != null ? `${p2Bar(w.p, 'var(--accent)')}<div class="row small muted num"><span>${L2('Start', 'Start')} ${fmtW(w.start)}</span><span class="spacer"></span><span>${L2('Goal', 'Cíl')} ${fmtW(w.goal)} kg</span></div>`
+        : `<button type="button" class="btn sm" data-action="you-goal" style="margin-top:8px">${icon('target')} ${L2('Set your goal weight', 'Nastav cílovou váhu')}</button>`}`
+      : `<p class="small muted" style="margin:0">${L2('Log your weight to see it next to your photos.', 'Zapiš si váhu a uvidíš ji vedle fotek.')}</p>`}
+  </div>`;
+  const i = html.indexOf('<div class="card');
+  if (!w && !n) return html;
+  return i < 0 ? html : html.slice(0, i) + card + html.slice(i);
+};
+views.photos.after = photosBase.after;
+
+/* ---------- Insights ---------- */
+// One meal's score on day k (its foods weighted by calories), or null.
+function mealScore(k, id) {
+  let w = 0, sum = 0;
+  for (const e of dayEntries(k)) if (e.meal === id) { const r = rateFood(e, k); if (r) { w += e.kcal; sum += r.s * e.kcal; } }
+  return w ? sum / w : null;
+}
+function foodFindings(days, add) {
+  if (typeof rateFood !== 'function') return;
+  const ms = MEALS.filter(([id]) => id !== 'drinks').map(([id, en]) => ({ id, en, v: days.map(d => mealScore(d, id)).filter(v => v != null) })).filter(m => m.v.length >= 5);
+  const MCS = { breakfast: 'snídaně', lunch: 'oběd', dinner: 'večeře', snack: 'svačiny' };
+  if (ms.length >= 2) {
+    const lo = ms.reduce((a, b) => avg(b.v) < avg(a.v) ? b : a), hi = ms.reduce((a, b) => avg(b.v) > avg(a.v) ? b : a);
+    if (avg(hi.v) - avg(lo.v) >= 1) add(gradeOf(avg(lo.v)) >= 'C' ? 'warn' : 'info', '🍽', `<span class="no-tr">${L2(`${lo.en} are your weakest meal: <b>${gradeOf(avg(lo.v))}</b> on average (${hi.en.toLowerCase()} ${gradeOf(avg(hi.v))}).`, `Nejslabší jídlo jsou ${MCS[lo.id]}: v průměru <b>${gradeOf(avg(lo.v))}</b> (${MCS[hi.id]} ${gradeOf(avg(hi.v))}).`)}</span>`, 4);
+  }
+  const tr = days.filter(d => cardioOn(d).length && dayEntries(d).length), t = nut().targets;
+  if (tr.length >= 3 && t) {
+    const hit = tr.filter(d => dayTotals(d).protein >= (dayTargets(d)?.protein || t.protein)).length / tr.length;
+    add(hit >= 0.7 ? 'good' : 'info', '🏋', `<span class="no-tr">${L2(`On training days you reach your protein goal ${Math.round(hit * 100)} % of the time.`, `Ve dny s tréninkem splníš cíl bílkovin v ${Math.round(hit * 100)} % případů.`)}</span>`, 3);
+  }
+}
+views.insights = () => {
+  const A = analyze(insightsPeriod), days = lastNDays(insightsPeriod);
+  const per = `<div class="you-per p2-per">${[[30, L2('30 days', '30 dní')], [90, L2('90 days', '90 dní')], [365, L2('Year', 'Rok')]].map(([v, l]) => `<button class="${insightsPeriod === v ? 'on' : ''}" data-action="insights-period" data-id="${v}">${l}</button>`).join('')}</div>`;
+  const scores = days.map(d => typeof dayScore === 'function' ? dayScore(d) : null).filter(v => v != null);
+  const ga = scores.length ? avg(scores) : null, t = nut().targets;
+  const logged = days.filter(d => dayTotals(d).kcal > 0), ak = logged.length ? avg(logged.map(d => dayTotals(d).kcal)) : null;
+  const hr = avg(days.map(habitRateOn).filter(v => v != null)), md = avg(days.map(k => state.journal[k]?.mood).filter(Boolean));
+  const tile = (label, value, sub, col) => `<div class="card in2-t"><span class="small muted">${label}</span><b class="num" style="color:${col}">${value}</b><span class="small muted num">${sub}</span></div>`;
+  const F = [...A.findings]; foodFindings(days, (tone, ic, text, weight) => F.push({ tone, icon: ic, text, weight }));
+  F.sort((a, b) => b.weight - a.weight);
+  const fCard = f => `<div class="card in2-f"><span class="yl-ic" style="--c:${P2_TONE[f.tone] || P2_TONE.info}">${f.icon}</span><span class="small">${f.text}</span></div>`;
+  const ringSvg = (p, tone) => { const r = 20, c = 2 * Math.PI * r; return `<svg viewBox="0 0 48 48" class="fc-ring tone-${tone}" aria-hidden="true"><circle cx="24" cy="24" r="${r}" class="ring-bg"/><circle cx="24" cy="24" r="${r}" class="ring-fg" stroke-dasharray="${c.toFixed(1)} ${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - Math.min(1, p))).toFixed(1)}" transform="rotate(-90 24 24)"/></svg>`; };
+
+  const moodHabit = A.moodHabit.length
+    ? divergingBars(A.moodHabit.map(x => ({ label: x.h.name, value: x.diff, title: `${x.h.name}: ${round(x.on)} / ${round(x.off)}` })), { fmt: v => (v >= 0 ? '+' : '') + round(v), extent: 2 })
+    : `<p class="muted small">${L2('Needs at least 3 days with and 3 without each habit on which you also rated your mood.', 'Potřebuje aspoň 3 dny s návykem a 3 bez něj, kdy jsi zapsal i náladu.')}</p>`;
+  const wk = A.weeks.filter(w => w.rate != null || w.mood != null);
+  return p2Head(L2('Insights', 'Postřehy')) + per + `
+  <div class="in2-tiles">
+    ${tile(L2('Average day', 'Průměrný den'), ga != null ? `<span class="gr gr-${gradeOf(ga)} in2-gr">${gradeOf(ga)}</span>` : '–', scores.length ? L2(`${scores.length} days graded`, `${scores.length} dní se známkou`) : L2('no grades yet', 'zatím bez známek'), 'inherit')}
+    ${tile(L2('Average kcal', 'Průměr kcal'), ak ? fmtKcal(ak) : '–', t ? `${L2('goal', 'cíl')} ${fmtKcal(t.kcal)}` : L2(`${logged.length} days logged`, `${logged.length} dní zapsáno`), '#ff8a3d')}
+    ${tile(L2('Habits done', 'Splněné návyky'), hr != null ? Math.round(hr * 100) + ' %' : '–', L2(`last ${insightsPeriod} days`, `posledních ${insightsPeriod} dní`), '#a3ff5e')}
+    ${tile(L2('Average mood', 'Průměrná nálada'), md != null ? `${MOODS[Math.round(md) - 1].e} ${String(round(md)).replace('.', LANG === 'cs' ? ',' : '.')}` : '–', L2(`${A.moodDays.length} days rated`, `${A.moodDays.length} dní hodnoceno`), '#ffb341')}
+  </div>
+  <div class="set-h p2-sec">${L2('What we found', 'Co jsme našli')}</div>
+  ${F.length ? F.slice(0, 5).map(fCard).join('') + (F.length > 5 ? `<details class="p2-done"><summary class="small muted">${L2(`Show ${F.length - 5} more`, `Ukázat dalších ${F.length - 5}`)}</summary>${F.slice(5).map(fCard).join('')}</details>` : '')
+    : `<div class="card"><p class="muted small" style="margin:0">${L2('No strong patterns yet. Keep logging food, habits and mood and they will appear here.', 'Zatím žádné výrazné vzorce. Zapisuj jídlo, návyky a náladu a objeví se tady.')}</p></div>`}
+
+  ${A.goals.length ? `<div class="card" style="margin-top:12px"><div class="card-head"><h2>${L2('Goal forecasts', 'Předpověď cílů')}</h2></div><div class="forecasts">${A.goals.map(({ g, f }) => {
+      const u = g.unit ? ' ' + esc(g.unit) : '', p = goalPct(g), tone = GOAL_STATUS[f.status]?.tone || 'info';
+      const parts = [f.status !== 'early' ? `${L2('pace', 'tempo')} ${fmtNum(f.pace * 7)}${u}/${L2('wk', 'týd.')}` : L2('log progress for a few days', 'pár dní zapisuj pokrok'),
+        f.eta ? `${L2('done', 'hotovo')} ≈ ${fmtDate(f.eta, { month: 'short', day: 'numeric' })}` : '', g.deadline ? `${L2('deadline', 'termín')} ${fmtDate(g.deadline)}` : ''].filter(Boolean);
+      return `<div class="forecast fc-${tone}"><div class="fc-ringwrap">${ringSvg(p, tone)}<span class="num">${Math.round(p * 100)}%</span></div>
+        <div class="fc-body"><div class="row" style="flex-wrap:nowrap"><b class="ellipsis no-tr">${esc(g.title)}</b><span class="spacer"></span><span class="small" style="color:${P2_TONE[tone]}">${L2(...GOAL_WORDS[f.status] || GOAL_WORDS.pace)}</span></div>
+        <div class="small muted">${parts.join(' · ')}</div></div></div>`;
+    }).join('')}</div></div>` : ''}
+
+  <div class="set-h p2-sec">${L2('Charts', 'Grafy')}</div>
+  ${fold(L2('What lifts your mood', 'Co ti zvedá náladu'), moodHabit)}
+  ${fold(L2('Habit calendar', 'Kalendář návyků'), heatmap(A.days))}
+  ${fold(L2('Mood by weekday', 'Nálada podle dne'), A.weekday.some(w => w.mood != null) ? columnChart(A.weekday.map(w => ({ name: wdShort(w.i), value: w.mood, label: true, title: '' })), { max: 5, fmt: v => round(v), color: '#ffb341' }) : `<p class="muted small">${L2('Rate your mood on a few more days.', 'Ohodnoť náladu ještě pár dní.')}</p>`)}
+  ${fold(L2('Habits by weekday', 'Návyky podle dne'), A.weekday.some(w => w.habit != null) ? columnChart(A.weekday.map(w => ({ name: wdShort(w.i), value: w.habit, label: true, title: '' })), { max: 1, fmt: v => Math.round(v * 100) }) : `<p class="muted small">${L2('Track some habits first.', 'Nejdřív sleduj nějaké návyky.')}</p>`)}
+  ${wk.length >= 2 ? fold(L2('Habits by week', 'Návyky po týdnech'), lineChart([{ name: L2('Habits done', 'Splněné návyky'), color: 'var(--accent)', values: wk.map(w => w.rate != null ? Math.round(w.rate * 100) : null) }], wk.map(w => fmtDate(w.wk)), { min: 0, max: 100, ticks: 4 })) : ''}
+  ${A.habits.length ? fold(L2('Habit scorecard', 'Přehled návyků'), `<div class="table-wrap"><table class="table"><thead><tr><th>${L2('Habit', 'Návyk')}</th><th class="r">%</th><th class="r">${L2('Streak', 'Série')}</th><th class="r">${L2('Best', 'Max')}</th></tr></thead>
+      <tbody>${A.habits.map(x => `<tr><td class="no-tr">${esc(x.h.name)}</td><td class="r num">${pct(x.rate)}</td><td class="r num">${x.streak}</td><td class="r num">${x.best}</td></tr>`).join('')}</tbody></table></div>`) : ''}`;
+};
+
+/* ---------- Weekly review: the week's grade first ---------- */
+const reviewBase = views.review;
+views.review = () => {
+  const html = reviewBase(), today = dkey(), days = weekDays(reviewWeek);
+  const cells = days.map((d, i) => ({ d, l: wdShort(i), s: d <= today && typeof dayScore === 'function' ? dayScore(d) : null, future: d > today }));
+  const ss = cells.map(c => c.s).filter(v => v != null), total = ss.length ? avg(ss) : null;
+  const card = `<div class="card y-report p2-wk">
+    <div class="row" style="flex-wrap:nowrap"><div><span class="small muted">${L2('Week grade', 'Známka týdne')}</span><b class="y-head">${total != null ? scoreHead(total, 7) : L2('No grades yet', 'Zatím bez známek')}</b></div><span class="spacer"></span>
+      ${total != null ? `<span class="gr gr-${gradeOf(total)} y-big">${gradeOf(total)}</span>` : ''}</div>
+    <div class="y-cells y-c7">${cells.map(c => `<div class="y-cell"><span>${c.l}</span>${c.s != null ? `<button class="gr gr-${gradeOf(c.s)}" data-action="you-day" data-date="${c.d}">${gradeOf(c.s)}</button>` : `<span class="gr gr-empty${c.future ? ' fut' : ''}">–</span>`}</div>`).join('')}</div>
+  </div>`;
+  const i = html.indexOf('<div class="grid stats">');
+  return `<div class="rv2">${i < 0 ? html : html.slice(0, i) + card + html.slice(i)}</div>`;
+};
+views.review.after = reviewBase.after;

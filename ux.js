@@ -277,8 +277,8 @@ ICONS.shield = '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>';
 ICONS.heart = '<path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.1 0 3.5 1.1 4.3 2.4h2c.8-1.3 2.2-2.4 4.3-2.4 3.7 0 5.8 3.9 4.3 7.3C19.5 16.4 12 21 12 21z"/>';
 ICONS.trash = '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>';
 
-const setRow = ({ ic, title, sub = '', action = '', href = '', attrs = '', right = '' }) => {
-  const inner = `<span class="set-ic">${icon(ic)}</span><span class="set-txt"><b>${title}</b>${sub ? `<span class="small muted">${sub}</span>` : ''}</span>${right || icon('right', 'chev')}`;
+const setRow = ({ ic, title, sub = '', action = '', href = '', attrs = '', right = '', c = '' }) => {
+  const inner = `<span class="set-ic"${c ? ` style="--c:${c}"` : ''}>${icon(ic)}</span><span class="set-txt"><b>${title}</b>${sub ? `<span class="small muted">${sub}</span>` : ''}</span>${right || icon('right', 'chev')}`;
   return href ? `<a class="set-row" href="${href}" ${attrs}>${inner}</a>` : `<button type="button" class="set-row" data-action="${action}" ${attrs}>${inner}</button>`;
 };
 const setSection = (title, rows) => `<section class="set-sec"><h3 class="set-h">${title}</h3><div class="card set-card">${rows.join('')}</div></section>`;
@@ -293,29 +293,30 @@ views.settings = () => {
   <div class="page-head"><div><h1>Settings</h1><p>Everything is saved privately on this device.</p></div></div>
   <div class="set-wrap">
   ${setSection('Profile & targets', [
-    setRow({ ic: 'target', title: 'Food targets', sub: t ? `${fmtKcal(t.kcal)} kcal · P ${t.protein} · C ${t.carbs} · F ${t.fat} g` : 'Not set yet', action: 'kcal-goal', attrs: t ? '' : 'data-first="1"' }),
-    setRow({ ic: 'utensils', title: 'Diet', sub: `${currentDiet().e} ${dName(currentDiet())}`, action: 'diet-view', attrs: 'data-id=""' }),
-    setRow({ ic: 'sparkles', title: 'Recalculate from my body', sub: 'Age, height, weight, activity, goal', action: 'food-targets' }),
-    setRow({ ic: 'droplet', title: 'Water goal', sub: fmtL(waterGoal()), action: 'water-goal' }),
-    setRow({ ic: 'heart', title: 'Samsung Health', sub: hcSub(), action: 'health-open' }),
-    setRow({ ic: 'moon', title: 'Sleep, steps & cardio goals', sub: `${sleepGoal()} h sleep · ${stepsGoal().toLocaleString()} steps`, action: 'act-goals' }),
+    setRow({ c: '#a3ff5e', ic: 'scale', title: L2('Goal weight', 'Cílová váha'), sub: n.goalWeight != null ? `${String(n.goalWeight).replace('.', LANG === 'cs' ? ',' : '.')} kg` : L2('Not set yet', 'Zatím nenastavena'), action: 'you-goal' }),
+    setRow({ c: '#ff8a3d', ic: 'target', title: 'Food targets', sub: t ? `${fmtKcal(t.kcal)} kcal · P ${t.protein} · C ${t.carbs} · F ${t.fat} g` : 'Not set yet', action: 'kcal-goal', attrs: t ? '' : 'data-first="1"' }),
+    setRow({ c: '#ffb341', ic: 'utensils', title: 'Diet', sub: `${currentDiet().e} ${dName(currentDiet())}`, action: 'diet-view', attrs: 'data-id=""' }),
+    setRow({ c: '#b18cff', ic: 'sparkles', title: 'Recalculate from my body', sub: 'Age, height, weight, activity, goal', action: 'food-targets' }),
+    setRow({ c: '#3dd9ff', ic: 'droplet', title: 'Water goal', sub: fmtL(waterGoal()), action: 'water-goal' }),
+    setRow({ c: '#ff5c7a', ic: 'heart', title: 'Samsung Health', sub: hcSub(), action: 'health-open' }),
+    setRow({ c: '#8b87f7', ic: 'moon', title: 'Sleep, steps & cardio goals', sub: `${sleepGoal()} h sleep · ${stepsGoal().toLocaleString()} steps`, action: 'act-goals' }),
   ])}
   ${setSection('AI coach', [
-    setRow({ ic: 'sparkles', title: 'Coach settings', sub: getKey() ? 'Connected ✓ · model, key, spending' : 'Not set up — add your key', action: 'coach-settings' }),
-    setRow({ ic: 'calendar', title: 'Monthly report', sub: 'Your month reviewed by the coach', href: '#report' }),
+    setRow({ c: '#b18cff', ic: 'sparkles', title: 'Coach settings', sub: getKey() ? 'Connected ✓ · model, key, spending' : 'Not set up — add your key', action: 'coach-settings' }),
+    setRow({ c: '#ffb341', ic: 'calendar', title: 'Monthly report', sub: 'Your month reviewed by the coach', href: '#report' }),
   ])}
   ${setSection('Reminders', [
-    setRow({ ic: 'bell', title: 'Habit reminders', sub: remN ? `${remN} habit${remN === 1 ? '' : 's'} with a reminder` : 'Add reminders to Google Calendar', href: '#habits' }),
-    `<button type="button" class="set-row no-tr" data-action="week-remind"><span class="set-ic">${icon('calendar')}</span><span class="set-txt"><b>${L2('Plan next week (Sunday 18:00)', 'Naplánuj příští týden (neděle 18:00)')}</b><span class="small muted" id="week-remind-status">…</span></span><span class="sw-dot ${weekRemindOn() ? 'on' : ''}"></span></button>`,
+    setRow({ c: '#ffd23d', ic: 'bell', title: 'Habit reminders', sub: remN ? `${remN} habit${remN === 1 ? '' : 's'} with a reminder` : 'Add reminders to Google Calendar', href: '#habits' }),
+    `<button type="button" class="set-row no-tr" data-action="week-remind"><span class="set-ic" style="--c:#ff8a3d">${icon('calendar')}</span><span class="set-txt"><b>${L2('Plan next week (Sunday 18:00)', 'Naplánuj příští týden (neděle 18:00)')}</b><span class="small muted" id="week-remind-status">…</span></span><span class="sw-dot ${weekRemindOn() ? 'on' : ''}"></span></button>`,
   ])}
   ${setSection('Language', [
-    `<div class="set-row static"><span class="set-ic">${icon('globe')}</span><span class="set-txt"><b>App language</b><span class="small muted">English / Čeština</span></span>${langSwitch()}</div>`,
+    `<div class="set-row static"><span class="set-ic" style="--c:#3dd9ff">${icon('globe')}</span><span class="set-txt"><b>App language</b><span class="small muted">English / Čeština</span></span>${langSwitch()}</div>`,
   ])}
   ${setSection('Data & backup', [
     setRow({ ic: 'database', title: canShareFiles() ? 'Back up to Drive / email' : 'Download backup', sub: `Last backup: ${lb ? (ago === 0 ? 'today' : `${ago} day${ago === 1 ? '' : 's'} ago`) : 'never'} · ${count}`, action: canShareFiles() ? 'export-share' : 'export' }),
     canShareFiles() ? setRow({ ic: 'database', title: 'Download backup file', sub: 'Save a .json file to this device', action: 'export' }) : '',
     `<label class="set-row"><span class="set-ic">${icon('database')}</span><span class="set-txt"><b>Restore backup</b><span class="small muted">Replace data with a backup file</span></span>${icon('right', 'chev')}<input type="file" id="import-file" accept="application/json,.json" hidden></label>`,
-    setRow({ ic: 'person', title: 'Progress photos backup', sub: 'Photos have their own backup', href: '#photos' }),
+    setRow({ c: '#3dd9ff', ic: 'person', title: 'Progress photos backup', sub: 'Photos have their own backup', href: '#photos' }),
     `<div class="set-row static"><span class="set-ic">${icon('shield')}</span><span class="set-txt"><b>Storage protection</b><span class="small muted" id="persist-status">Checking…</span></span></div>`,
   ])}
   ${setSection('Danger zone', [
