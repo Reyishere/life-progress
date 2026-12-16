@@ -1709,3 +1709,30 @@ button.meal-empty { display: flex; align-items: center; justify-content: space-b
   .nav-plus { box-shadow: 0 6px 22px -4px rgba(163, 255, 94, .55), 0 0 0 5px #0e1017; }
   main { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
 }
+
+/* You v72: weight ring, week report, small rings */
+.y-weight { margin-bottom: 12px; }
+.y-fill { stroke: var(--accent); }
+.y-se { margin-top: 12px; }
+.y-weight .mc-bar { margin: 6px 0 0; }
+.y-note { margin: 8px 0 0; text-align: center; }
+.y-note .linkbtn { margin-left: 6px; }
+.y-report { margin-bottom: 12px; }
+.y-head { display: block; font-size: 1.1rem; margin-top: 2px; }
+.y-big { min-width: 46px; height: 46px; font-size: 1.4rem; border-radius: 14px; }
+.y-cells { display: grid; gap: 4px; margin-top: 12px; }
+.y-c7 { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.y-c30 { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+.y-c365 { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.y-cell { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: .68rem; color: var(--muted); min-width: 0; }
+.y-cell .gr { width: 100%; height: 30px; font-size: .85rem; border-radius: 9px; }
+.y-c30 .y-cell .gr { height: 24px; font-size: .72rem; border-radius: 7px; }
+.gr-empty { background: rgba(255, 255, 255, .04); color: var(--muted); }
+.gr-empty.fut { opacity: .4; }
+.y-rings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 14px 8px 12px; margin-bottom: 12px; }
+.y-mini { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; min-width: 0; }
+.y-mr { position: relative; width: min(18vw, 70px); aspect-ratio: 1; }
+.y-mr svg { width: 100%; height: 100%; display: block; }
+.y-mr b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: .8rem; font-weight: 650; }
+.y-mini .small { font-size: .7rem; line-height: 1.25; }
+.y-weight .mc-bar, .meal-card .mc-bar { max-width: none; width: 100%; display: block; height: 6px; } .mc-sum .mc-bar { width: auto; }
