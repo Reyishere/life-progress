@@ -279,3 +279,79 @@ views.review = () => {
   return `<div class="rv2">${i < 0 ? html : html.slice(0, i) + card + html.slice(i)}</div>`;
 };
 views.review.after = reviewBase.after;
+
+/* ---------- Life areas (L1): score ring, one row per area, check-in with tap buttons, wheel and trend folded ---------- */
+delete PAGE_BADGES.areas;
+const AREA_IC = { health: 'activity', career: 'target', finance: 'chart', relationships: 'smile', learning: 'book', mind: 'sparkles' };
+let areasCheck = false, areasPick = {};
+const areaIc = a => AREA_IC[a.id] ? icon(AREA_IC[a.id]) : `<b>${esc((a.name || '?').trim().charAt(0).toUpperCase())}</b>`;
+const areaDelta = d => d == null || Math.abs(d) < 0.05 ? '<span class="la-d muted">–</span>'
+  : `<span class="la-d num" style="color:${d > 0 ? '#a3ff5e' : '#ff5c7a'}">${d > 0 ? '▲' : '▼'}${Math.abs(round(d, 1))}</span>`;
+views.areas = () => {
+  const ratings = sortedRatings(), latest = ratings.at(-1), prev = ratings.at(-2), today = dkey();
+  const todays = state.ratings.find(r => r.date === today);
+  const head = p2Head(L2('Life areas', 'Oblasti života'), p2Add('add-area', L2('Add area', 'Přidat oblast')));
+  if (areasCheck) {
+    const base = todays || latest;
+    state.areas.forEach(a => { if (areasPick[a.id] == null) areasPick[a.id] = base?.scores[a.id] ?? 5; });
+    return head + `<div class="card la-check">
+      <div class="la-ch-head"><b>${todays ? L2('Today’s check-in', 'Dnešní hodnocení') : L2('New check-in', 'Nové hodnocení')}</b>
+        <span class="small muted">${L2('1 struggling · 10 thriving', '1 trápím se · 10 daří se mi')}</span></div>
+      ${state.areas.map(a => `<div class="la-q" style="--c:${esc(a.color)}">
+        <div class="row"><span class="la-ic">${areaIc(a)}</span><span class="la-n">${esc(a.name)}</span><b class="num la-v">${areasPick[a.id]}</b></div>
+        <div class="la-pills">${Array.from({ length: 10 }, (_, i) => i + 1).map(v => `<button type="button" class="${v < areasPick[a.id] ? 'on' : v === areasPick[a.id] ? 'on sel' : ''}" data-action="area-pick" data-id="${a.id}" data-v="${v}" aria-label="${esc(a.name)} ${v}">${v}</button>`).join('')}</div>
+      </div>`).join('')}
+      <input id="rating-note" class="la-note" placeholder="${L2('Note: what’s driving these scores?', 'Poznámka: co ovlivňuje tato hodnocení?')}" value="${esc(todays?.note || '')}">
+      <div class="row la-btns"><button type="button" class="btn ghost" data-action="area-cancel">${L2('Cancel', 'Zrušit')}</button>
+        <button type="button" class="btn primary" data-action="area-save">${L2('Save check-in', 'Uložit hodnocení')}</button></div>
+    </div>`;
+  }
+  if (!latest) return head + `<div class="card">${emptyState({ emoji: '🧭', title: L2('How is your life going?', 'Jak se ti v životě daří?'), text: L2('Rate each area of your life from 1 to 10. Check in every week or month and see what is getting better.', 'Ohodnoť každou oblast života od 1 do 10. Hodnoť každý týden nebo měsíc a uvidíš, co se zlepšuje.'), action: 'area-check', label: L2('Do your first check-in', 'Udělat první hodnocení') })}</div>`;
+  const score = lifeScore(latest), ago = daysBetween(latest.date, today), ds = prev ? score - lifeScore(prev) : null;
+  const hist = ratings.slice(-24);
+  return head + `
+  <div class="card p2-side">
+    ${p2Ring(score / 10, '#a3ff5e', String(round(score, 1)).replace('.', LANG === 'cs' ? ',' : '.'), L2('of 10', 'z 10'))}
+    <div class="p2-st"><b>${L2('Life score', 'Životní skóre')}</b>
+      ${ds != null ? `<span class="small num" style="color:${ds > 0.05 ? '#a3ff5e' : ds < -0.05 ? '#ff5c7a' : 'var(--muted)'}">${Math.abs(ds) < 0.05 ? L2('Same as last time', 'Stejně jako minule') : (ds > 0 ? '+' : '−') + String(Math.abs(round(ds, 1))).replace('.', LANG === 'cs' ? ',' : '.') + ' ' + L2('since last', 'od minula')}</span>` : ''}
+      <span class="small muted">${ago === 0 ? L2('Checked in today', 'Hodnoceno dnes') : ago === 1 ? L2('Check-in yesterday', 'Hodnoceno včera') : L2(`Check-in ${ago} days ago`, `Hodnoceno před ${ago} dny`)}</span></div>
+  </div>
+  <div class="card la-list">
+    ${state.areas.map(a => {
+      const v = latest.scores[a.id], pv = prev?.scores[a.id];
+      return `<button type="button" class="la-row" style="--c:${esc(a.color)}" data-action="edit-area" data-id="${a.id}">
+        <span class="la-ic">${areaIc(a)}</span><span class="la-n">${esc(a.name)}</span><b class="num">${v ?? '–'}</b>${areaDelta(v != null && pv != null ? v - pv : null)}
+        ${p2Bar((v || 0) / 10, a.color)}</button>`;
+    }).join('')}
+  </div>
+  <button type="button" class="btn primary la-go" data-action="area-check">${todays ? L2('Edit today’s check-in', 'Upravit dnešní hodnocení') : L2('Check in now', 'Ohodnotit teď')}</button>
+  ${fold(L2('Wheel of life', 'Kolo života'), radarChart(state.areas, [
+      ...(prev ? [{ scores: prev.scores, color: 'var(--muted)', fill: 0, dash: true }] : []),
+      { scores: latest.scores, color: 'var(--accent)', fill: 0.18 },
+    ]) + (prev ? `<div class="legend" style="justify-content:center;margin-top:8px"><span><i class="dot" style="background:var(--accent)"></i>${fmtDate(latest.date)}</span><span><i class="dot" style="background:var(--muted)"></i>${fmtDate(prev.date)}</span></div>` : ''))}
+  ${hist.length >= 2 ? fold(L2('Trend over time', 'Vývoj v čase'), lineChart(
+      state.areas.map(a => ({ name: a.name, color: a.color, values: hist.map(r => r.scores[a.id] ?? null) })),
+      hist.map(r => fmtDate(r.date)), { min: 0, max: 10, ticks: 5, h: 260, w: 820 })
+      + `<div class="legend" style="margin-top:8px">${state.areas.map(a => `<span><i class="dot" style="background:${esc(a.color)}"></i>${esc(a.name)}</span>`).join('')}</div>`, { sub: L2(`${hist.length} check-ins`, `${hist.length} hodnocení`) }) : ''}
+  ${ratings.some(r => r.note) ? fold(L2('Check-in notes', 'Poznámky k hodnocení'), [...ratings].reverse().filter(r => r.note).slice(0, 10).map(r => `<div class="small la-nt"><span class="muted">${fmtDate(r.date)}</span> · <span class="no-tr">${esc(r.note)}</span></div>`).join('')) : ''}
+  <p class="small muted p2-note">${L2('Tap an area to rename it, change its colour or delete it.', 'Ťukni na oblast pro přejmenování, změnu barvy nebo smazání.')}</p>`;
+};
+views.areas.after = () => {};
+Object.assign(actions, {
+  'area-check': () => { areasCheck = true; areasPick = {}; render(); scrollTo(0, 0); },
+  'area-cancel': () => { areasCheck = false; render(); },
+  'area-pick': (d, el) => {
+    const v = +d.v; areasPick[d.id] = v;
+    const q = el.closest('.la-q');
+    q.querySelector('.la-v').textContent = v;
+    q.querySelectorAll('.la-pills button').forEach(b => { b.classList.toggle('on', +b.dataset.v <= v); b.classList.toggle('sel', +b.dataset.v === v); });
+  },
+  'area-save': () => {
+    const scores = {}; state.areas.forEach(a => { scores[a.id] = areasPick[a.id] ?? 5; });
+    const note = ($('#rating-note')?.value || '').trim(), today = dkey();
+    state.ratings = state.ratings.filter(r => r.date !== today);
+    state.ratings.push({ date: today, scores, note });
+    areasCheck = false; commit(); toast(L2('Check-in saved ✓', 'Hodnocení uloženo ✓'));
+  },
+});
+addEventListener('hashchange', () => { areasCheck = false; }); // leaving the page closes an unfinished check-in
