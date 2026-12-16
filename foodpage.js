@@ -124,7 +124,7 @@ const TIP_IDEAS = [
   { en: 'Protein shake and a banana', cs: 'Proteinový koktejl a banán', g: 420, kcal: 230, p: 27, c: 28, f: 2 },
   { en: 'Ham, cucumber and a slice of bread', cs: 'Šunka, okurka a krajíc chleba', g: 200, kcal: 220, p: 18, c: 22, f: 6 },
 ];
-let tipSeed = 0, tipBusy = false;
+let tipSeed = 0, tipBusy = false, tipOpen = false; // the tip is closed until you tap it (then the AI is asked)
 // Which meal comes next today (null when the day is done or it isn't today).
 function nextMeal(k) {
   if (k !== dkey()) return null;
@@ -187,14 +187,17 @@ const MEAL_WORD = { breakfast: ['breakfast', 'snídani'], lunch: ['lunch', 'obě
 function tipCardHtml(k) {
   const x = tipContext(k);
   if (!x) return '';
+  const mw = L2(...MEAL_WORD[x.meal]);
+  if (!tipOpen) return `<button type="button" class="tip-bar no-tr" data-action="tip-open"><span>✦ ${L2(`What should I eat for ${mw}?`, `Co si dát na ${mw}?`)}</span>${icon('right', 'chev')}</button>`;
   const n = nut(), useAi = getKey() && n.tip?.key === x.key;
   const tip = useAi ? n.tip : localTip(x);
   if (getKey() && !useAi && !tipBusy) setTimeout(() => aiTip(x), 0);
-  const mw = L2(...MEAL_WORD[x.meal]);
+  const waiting = getKey() && !useAi; // the AI tip is on its way: show the quick one meanwhile
   return `<div class="card tip-card no-tr">
     <div class="row" style="flex-wrap:nowrap"><span class="tip-h">✦ ${L2('For', 'Na')} ${mw}</span><span class="spacer"></span>
-      <button type="button" class="tip-new" data-action="tip-new" ${tipBusy ? 'disabled' : ''}>${tipBusy ? '…' : '↻ ' + L2('new idea', 'jiný nápad')}</button></div>
-    <p>${esc(tip.text)}</p>
+      <button type="button" class="tip-new" data-action="tip-new" ${tipBusy ? 'disabled' : ''}>${tipBusy ? '…' : '↻ ' + L2('new idea', 'jiný nápad')}</button>
+      <button type="button" class="tip-x" data-action="tip-close" aria-label="${L2('Close', 'Zavřít')}">✕</button></div>
+    <p class="${waiting ? 'tip-wait' : ''}">${esc(tip.text)}</p>
     ${tip.food ? `<button type="button" class="tip-add" data-action="tip-add" data-meal="${x.meal}">${icon('plus')} ${L2('Add to', 'Přidat na')} ${mw}</button>` : ''}
   </div>`;
 }
@@ -266,6 +269,8 @@ views.food.after = foodAfter;
 
 Object.assign(actions, {
   'food-rate': d => openRatingSheet(d.id),
+  'tip-open': () => { tipOpen = true; render(); },
+  'tip-close': () => { tipOpen = false; render(); },
   'tip-new': () => {
     const x = tipContext(foodDate);
     if (!x) return;
