@@ -1679,3 +1679,24 @@ button.meal-empty { display: flex; align-items: center; justify-content: space-b
 .tip-bar .chev { width: 18px; height: 18px; color: var(--muted); }
 .tip-x { border: 0; background: none; color: var(--muted); font: inherit; font-size: .9rem; padding: 6px 2px 6px 8px; cursor: pointer; }
 .tip-wait { opacity: .6; }
+
+/* Today v69: Food's style (four thin rings, meal rows with grades) */
+.today-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.t-rings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 14px 6px 12px; }
+.t-ring { position: relative; display: flex; flex-direction: column; align-items: center; gap: 1px; color: var(--text); text-decoration: none; min-width: 0; -webkit-tap-highlight-color: transparent; }
+.t-ring svg { width: min(17vw, 70px); height: min(17vw, 70px); display: block; }
+.tr-track { fill: none; stroke: rgba(255, 255, 255, .07); stroke-width: 3; }
+.tr-fill { fill: none; stroke-width: 3; stroke-linecap: round; transition: stroke-dasharray .6s cubic-bezier(.2, .8, .2, 1); }
+.tr-c { position: absolute; top: calc(min(17vw, 70px) / 2); transform: translateY(-50%); font-size: .9rem; font-weight: 650; white-space: nowrap; }
+.tr-c small { font-size: .65rem; font-weight: 500; color: var(--muted); }
+.tr-sub { font-size: .7rem; color: var(--muted); margin-top: 4px; white-space: nowrap; }
+.tr-l { font-size: .66rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.tm-row2 { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; border: 0; border-top: 1px solid var(--border); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; padding: 0 2px; }
+.tm-card .card-head + .tm-row2 { border-top: 0; }
+.tm-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-k { flex: none; font-size: .9rem; color: var(--muted); }
+.tm-plus { flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-weight: 600; font-size: .9rem; }
+.tm-plus .i { width: 16px; height: 16px; }
+/* Food: space between the calorie card and the tip bar */
+.food-ring { margin-bottom: 12px; }
+.tr-c { font-size: .8rem; } .tr-c small { font-size: .6rem; }

@@ -70,6 +70,12 @@ function dayGrade(k) {
   for (const e of dayEntries(k)) { const r = rateFood(e, k); if (r) { w += e.kcal; sum += r.s * e.kcal; } }
   return w ? { s: sum / w, g: gradeOf(sum / w) } : null;
 }
+// One meal's grade (its foods' scores weighted by calories), used on Today and Food.
+function mealGrade(k, id) {
+  let w = 0, sum = 0;
+  for (const e of dayEntries(k)) if (e.meal === id) { const r = rateFood(e, k); if (r) { w += e.kcal; sum += r.s * e.kcal; } }
+  return w ? gradeOf(sum / w) : null;
+}
 // The rating card: shown while adding a food (R1) and when you tap a grade in your meals (R2).
 function ratingCardHtml(r) {
   if (!r) return '';

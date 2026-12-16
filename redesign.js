@@ -42,11 +42,18 @@ views.today = () => {
   const mood = state.journal[k]?.mood, sh = sleepHours(k), wNow = latestWeight();
 
   const left = t ? t.kcal - tot.kcal : null;
+  // Four thin rings (Food's style): the value inside, eaten / goal under it.
+  const tRing = ({ v, max, center, sub, col, label, href, action = '' }) => {
+    const R = 15, L = 2 * Math.PI * R, p = max ? Math.min(1, v / max) : 0, over = max && v > max && col === '#ff8a3d';
+    return `<a class="t-ring" href="${href}" ${action ? `data-action="${action}"` : ''} aria-label="${label}">
+      <svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="${R}" class="tr-track"/>${p > 0 ? `<circle cx="18" cy="18" r="${R}" class="tr-fill" style="stroke:${over ? '#ff5c7a' : col}" stroke-dasharray="${(L * p).toFixed(1)} ${L.toFixed(1)}" transform="rotate(-90 18 18)"/>` : ''}</svg>
+      <span class="tr-c num">${center}</span><span class="tr-sub num">${sub}</span><span class="tr-l">${label}</span></a>`;
+  };
   const rings = [
-    ring({ value: tot.kcal, max: t?.kcal, label: L2('Calories', 'Kalorie'), center: t ? fmtKcal(Math.abs(left)) : fmtKcal(tot.kcal), sub: t ? (left >= 0 ? L2('left', 'zbývá') : L2('over', 'navíc')) : L2('Set goal ›', 'Nastavit ›'), grad: ['#ff6b3d', '#ffb341'], href: '#food', action: t ? '' : 'kcal-goal' }),
-    ring({ value: tot.protein, max: t?.protein, label: L2('Protein', 'Bílkoviny'), center: `${Math.round(tot.protein)}<small>g</small>`, sub: t?.protein ? `/ ${t.protein} g` : '', grad: ['#8b87f7', '#b18cff'], href: '#food' }),
-    ring({ value: water, max: wGoal, label: L2('Water', 'Voda'), center: fmtL(water).replace(' l', '<small>l</small>'), sub: `/ ${fmtL(wGoal)}`, grad: ['#3dd9ff', '#7b61ff'], href: '#food' }),
-    ring({ value: st, max: stepsGoal(), label: L2('Steps', 'Kroky'), center: st >= 10000 ? `${r1(st / 1000)}<small>k</small>` : fmtKcal(st), sub: `/ ${fmtKcal(stepsGoal())}`, grad: ['#a3ff5e', '#5effc4'], glow: st >= stepsGoal() ? '#a3ff5e' : '', href: '#activity' }),
+    tRing({ v: tot.kcal, max: t?.kcal, center: fmtKcal(tot.kcal), sub: t ? `/ ${fmtKcal(t.kcal)}` : L2('set goal ›', 'nastavit ›'), col: '#ff8a3d', label: 'kcal', href: '#food', action: t ? '' : 'kcal-goal' }),
+    tRing({ v: tot.protein, max: t?.protein, center: `${Math.round(tot.protein)}<small>g</small>`, sub: t?.protein ? `/ ${t.protein} g` : '', col: '#a3ff5e', label: L2('protein', 'bílkoviny'), href: '#food' }),
+    tRing({ v: water, max: wGoal, center: fmtL(water).replace(' l', '<small>l</small>'), sub: `/ ${fmtL(wGoal)}`, col: '#3dd9ff', label: L2('water', 'voda'), href: '#food' }),
+    tRing({ v: st, max: stepsGoal(), center: st >= 10000 ? `${r1(st / 1000)}<small>k</small>` : fmtKcal(st), sub: `/ ${fmtKcal(stepsGoal())}`, col: '#8b87f7', label: L2('steps', 'kroky'), href: '#activity' }),
   ].join('');
 
   const quick = [
@@ -56,12 +63,12 @@ views.today = () => {
     ['today-cardio', 'activity', L2('Training', 'Trénink')],
   ].map(([a, ic, l]) => `<button class="quick" data-action="${a}"><span class="quick-ic">${icon(ic)}</span><span>${l}</span></button>`).join('');
 
+  // Meal rows (Food's style): grade, meal, kcal; empty meals offer + Add.
   const meals = MEALS.filter(([id]) => id !== 'drinks').map(([id, label, e]) => {
-    const kc = dayEntries(k).filter(x => x.meal === id).reduce((s, x) => s + x.kcal, 0);
-    return `<div class="tm-row">
-      <button class="tm-main" data-action="${kc ? 'today-meal-open' : 'today-meal-add'}" data-id="${id}"><span>${e}</span><span>${tr(label)}</span><span class="spacer"></span>${kc ? `<b class="num">${fmtKcal(kc)}</b>` : ''}</button>
-      <button class="tm-add" data-action="today-meal-add" data-id="${id}" aria-label="${L2('Add', 'Přidat')}">${icon('plus')}</button>
-    </div>`;
+    const kc = dayEntries(k).filter(x => x.meal === id).reduce((s, x) => s + x.kcal, 0), g = kc && typeof mealGrade === 'function' ? mealGrade(k, id) : null;
+    return `<button class="tm-row2" data-action="${kc ? 'today-meal-open' : 'today-meal-add'}" data-id="${id}">
+      ${g ? `<span class="gr gr-${g}">${g}</span>` : '<span class="gr gr-none"></span>'}<span class="tm-n">${e} ${tr(label)}</span>
+      ${kc ? `<span class="tm-k num">${fmtKcal(kc)} kcal</span>` : `<span class="tm-plus">${icon('plus')} ${L2('Add', 'Přidat')}</span>`}</button>`;
   }).join('');
 
   const chips = habits.map(h => {
@@ -87,18 +94,18 @@ views.today = () => {
   <div class="today-head no-tr">
     <div><div class="small muted">${isToday ? `${L2('Today', 'Dnes')} · ${dayLabel(k)}` : k === dkey(addDays(new Date(), -1)) ? L2('Yesterday', 'Včera') : L2('Looking back', 'Zpětně')}</div>
       <h1>${greet}</h1></div>
-    <div class="day-nav">${langSwitch()}</div>
+    ${(() => { const dg = typeof dayGrade === 'function' ? dayGrade(k) : null; return dg ? `<span class="gr gr-${dg.g} gr-day" title="${L2('Day grade', 'Známka dne')}">${dg.g}</span>` : ''; })()}
   </div>
   ${weekStrip('today')}
 
-  <div class="card rings r4 no-tr">${rings}</div>
+  <div class="card t-rings no-tr">${rings}</div>
   <div class="quick-row q4 no-tr">${quick}</div>
 
   ${trainingCard(k)}
   ${weekTodayCard(k)}
 
   <div class="card tm-card no-tr">
-    <div class="card-head"><h2>${L2('Meals', 'Jídla')}</h2><a href="#food" class="small">${fmtKcal(tot.kcal)} kcal ${L2('eaten', 'snědeno')}</a></div>
+    <div class="card-head"><h2>${L2('Meals', 'Jídla')}</h2><a href="#food" class="small">${L2('Food', 'Jídlo')} ›</a></div>
     ${meals}
   </div>
 
