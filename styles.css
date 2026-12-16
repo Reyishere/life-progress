@@ -1736,3 +1736,29 @@ button.meal-empty { display: flex; align-items: center; justify-content: space-b
 .y-mr b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: .8rem; font-weight: 650; }
 .y-mini .small { font-size: .7rem; line-height: 1.25; }
 .y-weight .mc-bar, .meal-card .mc-bar { max-width: none; width: 100%; display: block; height: 6px; } .mc-sum .mc-bar { width: auto; }
+
+/* Coach v73: Food-style home tiles, eaten / goal line, continue bar, food cards in the chat */
+.ch-today { align-items: center; gap: 6px 8px; }
+.ch-dot { color: var(--muted); opacity: .6; }
+.ch-today .gr { min-width: 22px; height: 20px; font-size: .72rem; }
+.ch-tile { border: 0; background: var(--panel); gap: 8px; padding: 12px; }
+.ct-ic { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; font-size: 1rem !important; background: color-mix(in srgb, var(--c) 16%, transparent); }
+.ch-cont { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; margin-top: 8px; padding: 0 12px; border-radius: 14px; border: 0; background: var(--panel); color: var(--text); font: inherit; font-size: .88rem; text-align: left; cursor: pointer; }
+.ch-cont .cc-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.ch-cont .cc-t b { color: var(--text); font-weight: 600; }
+.ch-cont .chev { width: 18px; height: 18px; color: var(--muted); }
+.msg-row.ai .msg.assistant { background: var(--panel); border-color: transparent; }
+.ca-food { margin: 10px 0 6px; padding: 10px 12px; border-radius: 14px; background: var(--panel-2); border: 1px solid var(--border); }
+.ca-food.done { opacity: .75; }
+.ca-food.goal { border-color: rgba(255, 179, 65, .3); }
+.caf-top { display: flex; align-items: center; gap: 8px; }
+.caf-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: .92rem; }
+.caf-k { flex: none; font-size: .9rem; }
+.caf-ic { font-size: 1.05rem; }
+.caf-bot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.caf-bot .fd-mac { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ca-food .ca-btn { padding: 6px 13px; }
+.msg-row.ai .msg.assistant { max-width: calc(100% - 38px); }
+.caf-bot { flex-wrap: wrap; }
+.caf-bot .fd-mac { overflow: visible; white-space: nowrap; flex: 1 1 auto; }
+.caf-bot .ca-btn, .caf-bot .ca-done { margin-left: auto; }

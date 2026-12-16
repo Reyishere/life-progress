@@ -614,12 +614,20 @@ function coachMsgHtml(text, mi, done = {}) {
   const { acts, rest } = coachActs(text);
   return renderMd(rest).replace(/<p>@@ACT(\d+)@@<\/p>/g, (_, i) => {
     const a = acts[+i], ok = done[i];
-    const what = a.k === 'log'
-      ? `<b>${esc(a.name)}</b><small><span class="num">${fmtKcal(a.kcal)}</span> kcal · <span class="num">${a.protein}</span> g ${L2('protein', 'bílkovin')}${a.grams ? ` · <span class="num">${a.grams}</span> g` : ''}</small>`
-      : `<b>${L2('Daily goal', 'Denní cíl')} <span class="num">${fmtKcal(a.kcal)}</span> kcal</b><small>${L2('replaces your calorie target', 'nahradí tvůj cíl kalorií')}</small>`;
     const btn = mi == null ? '' : ok ? `<span class="ca-done">✓ ${a.k === 'log' ? L2('Logged', 'Zapsáno') : L2('Applied', 'Nastaveno')}</span>`
       : `<button type="button" class="ca-btn" data-action="coach-act" data-m="${mi}" data-i="${i}">${a.k === 'log' ? L2('+ Log', '+ Zapsat') : L2('Apply', 'Nastavit')}</button>`;
-    return `<div class="ca-card no-tr${ok ? ' done' : ''}"><span class="ca-ic">${a.k === 'log' ? '🍽' : '🎯'}</span><span class="ca-what">${what}</span>${btn}</div>`;
+    if (a.k === 'log') {
+      // Same as a food row on the Food page: grade, name, kcal, macro dots, amount
+      const r = typeof rateFood === 'function' ? rateFood(a, dkey()) : null;
+      return `<div class="ca-food no-tr${ok ? ' done' : ''}${r ? ` gr-b-${r.g}` : ''}">
+        <div class="caf-top">${r ? `<span class="gr gr-${r.g}">${r.g}</span>` : ''}<b class="caf-n">${esc(a.name)}</b><span class="caf-k num">${fmtKcal(a.kcal)} kcal</span></div>
+        <div class="caf-bot"><span class="fd-mac num"><i class="dp"></i>${a.protein} g<i class="dc"></i>${a.carbs} g<i class="df"></i>${a.fat} g${a.grams ? ` · ${a.grams} g` : ''}</span>${btn}</div>
+      </div>`;
+    }
+    return `<div class="ca-food goal no-tr${ok ? ' done' : ''}">
+      <div class="caf-top"><span class="caf-ic">🎯</span><b class="caf-n">${L2('Daily goal', 'Denní cíl')}</b><span class="caf-k num">${fmtKcal(a.kcal)} kcal</span></div>
+      <div class="caf-bot"><span class="small muted">${L2('replaces your calorie target', 'nahradí tvůj cíl kalorií')}</span>${btn}</div>
+    </div>`;
   }).replace(/<p>@@ACT\d+@@<\/p>/g, '');
 }
 const coachPendingHtml = t => renderMd(t.split('\n').filter(l => !/^\s*\[\[/.test(l)).join('\n'));
@@ -678,11 +686,15 @@ views.coach = () => {
   let home = '';
   if (!inChat) {
     const t = dayTargets(dkey()), eaten = dayTotals(dkey()).kcal, st = stepsOn(dkey());
-    const bits = [t?.kcal ? `<span><b class="num" style="color:#ff8a3d">${fmtKcal(Math.max(0, t.kcal - eaten))}</b> ${L2('kcal left', 'kcal zbývá')}</span>` : '',
-      `<span><b class="num">${fmtKcal(st || 0)}</b>/${fmtKcal(stepsGoal())} ${L2('steps', 'kroků')}</span>`].filter(Boolean).join('');
+    const dg = typeof dayGrade === 'function' ? dayGrade(dkey()) : null;
+    const bits = [`<span><b class="num">${fmtKcal(eaten)}${t?.kcal ? ` / ${fmtKcal(t.kcal)}` : ''}</b> kcal</span>`,
+      `<span><b class="num">${fmtKcal(st || 0)}</b> ${L2('steps', 'kroků')}</span>`,
+      dg ? `<span class="gr gr-${dg.g}">${dg.g}</span>` : ''].filter(Boolean).join('<span class="ch-dot">·</span>');
+    const last = (state.coachChats || [])[0];
     home = `<div class="coach-home no-tr">
       <div class="ch-hero"><div class="ch-orb">✦</div><h2>${L2('What’s on your mind?', 'S čím ti pomůžu?')}</h2><div class="ch-today">${bits}</div></div>
-      <div class="ch-tiles">${COACH_TILES.map(([ic, en, cs], i) => `<button type="button" class="ch-tile" data-action="coach-tile" data-id="${i}"><span>${ic}</span>${L2(en, cs)}</button>`).join('')}</div>
+      <div class="ch-tiles">${COACH_TILES.map(([ic, en, cs], i) => `<button type="button" class="ch-tile" data-action="coach-tile" data-id="${i}"><span class="ct-ic" style="--c:${['#ff8a3d', '#a3ff5e', '#ffb341', '#8b87f7'][i]}">${ic}</span>${L2(en, cs)}</button>`).join('')}</div>
+      ${last ? `<button type="button" class="ch-cont" data-action="coach-open" data-id="${last.id}"><span>💬</span><span class="cc-t">${L2('Continue', 'Pokračovat')}: <b>${esc(last.title || coachChatTitle(last.messages))}</b></span>${icon('right', 'chev')}</button>` : ''}
     </div>`;
   }
   return top + home + `
