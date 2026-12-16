@@ -169,12 +169,13 @@ function habitForm(h) {
       state.habits = state.habits.filter(x => x !== h); commit(); toast('Habit deleted');
     },
     fields: [
-      { name: 'name', label: 'Habit', value: h?.name, placeholder: 'e.g. Meditate 10 minutes', required: true },
+      [{ name: 'icon', label: 'Icon', value: h?.icon || '', placeholder: '💧' },
+       { name: 'name', label: 'Habit', value: h?.name, placeholder: 'e.g. Meditate 10 minutes', required: true }],
       { name: 'areaId', label: 'Life area', type: 'select', options: areaOptions(h?.areaId ?? '') },
       { name: 'schedule', label: 'How often', type: 'select', options: [
         { value: 'daily', label: 'Every day', selected: s.type === 'daily' },
-        { value: 'days', label: 'On specific days', selected: s.type === 'days' },
-        { value: 'weekly', label: 'A number of times per week', selected: s.type === 'weekly' },
+        { value: 'days', label: 'Some days', selected: s.type === 'days' },
+        { value: 'weekly', label: 'Times a week', selected: s.type === 'weekly' },
       ] },
       { name: 'days', label: 'Days', type: 'days', value: s.days || [0, 1, 2, 3, 4], hidden: s.type !== 'days' },
       { name: 'times', label: 'Times per week', type: 'number', value: s.times || 3, hidden: s.type !== 'weekly' },
@@ -192,7 +193,7 @@ function habitForm(h) {
       if (target < 1 || target > 100) return 'Amount per day must be 1–100';
       const reminder = normTime(v.reminder);
       if (reminder === null) return 'Enter the reminder time as HH:MM (24-hour), e.g. 21:00';
-      const data = { name: v.name, areaId: v.areaId, schedule: sched, target, unit: v.unit, reminder: reminder || '' };
+      const data = { icon: Array.from(v.icon || '').slice(0, 2).join(''), name: v.name, areaId: v.areaId, schedule: sched, target, unit: v.unit, reminder: reminder || '' };
       const reminderChanged = data.reminder && data.reminder !== (h?.reminder || '');
       let hab = h;
       if (isNew) { hab = { id: uid(), created: dkey(), checks: {}, ...data }; state.habits.push(hab); }

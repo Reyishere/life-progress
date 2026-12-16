@@ -355,3 +355,163 @@ Object.assign(actions, {
   },
 });
 addEventListener('hashchange', () => { areasCheck = false; }); // leaving the page closes an unfinished check-in
+
+/* ---------- This week (W1): a ring for the week's plan, the day strip, the chosen day, goals with bars ---------- */
+['week', 'report', 'plan'].forEach(r => delete PAGE_BADGES[r]);
+const GRADE_COL = { A: '#a3ff5e', B: '#d6ff5e', C: '#ffb341', D: '#ff8a3d', E: '#ff5c7a' };
+let wkSel = null; // { wk, i }: the day shown under the strip
+views.week = () => {
+  const wk = weekView || weekStart(), W = weekData(wk), cur = weekStart(), today = dkey(), days = weekDays(wk);
+  if (weekScrollTo != null) { wkSel = { wk, i: weekScrollTo }; weekScrollTo = null; }
+  if (!wkSel || wkSel.wk !== wk) wkSel = { wk, i: wk === cur ? planDayIdx(today) : 0 };
+  const sel = wkSel.i, c = weekCounts(wk);
+  const label = wk === cur ? L2('This week', 'Tento týden') : wk === nextWeekKey(cur) ? L2('Next week', 'Příští týden') : wk < cur ? L2('Past week', 'Minulý týden') : L2('Later', 'Později');
+  let trAll = 0, trDone = 0;
+  days.forEach(d => planSessions(d).forEach((s, j) => { if (!isSkipped(d, j)) { trAll++; if (planDone(d, j)) trDone++; } }));
+  const ss = days.filter(d => d <= today).map(dayScore).filter(v => v != null), wg = ss.length ? avg(ss) : null;
+  const left = c.all - c.done, idx = planDayIdx(today);
+  const when = wk === cur ? L2(`${7 - idx} days left`, `${7 - idx} ${plCs(7 - idx, 'den', 'dny', 'dní')} do konce`) : wk < cur ? L2('Week is over', 'Týden skončil') : L2('Starts on Monday', 'Začíná v pondělí');
+  const elapsed = wk === cur ? (idx + 1) / 7 : wk < cur ? 1 : 0;
+  const strip = days.map((d, i) => {
+    const tr = planSessions(d).filter((_, j) => !isSkipped(d, j)).length, tk = W.tasks.filter(t => t.day === i).length;
+    return `<button class="w1-d ${i === sel ? 'sel' : ''} ${d === today ? 'today' : ''} ${d < today ? 'past' : ''}" data-action="wk-goto" data-i="${i}"><span>${wdShort(i)}</span><small class="num">${parseKey(d).getDate()}</small><span class="wds-dots">${'<i class="o"></i>'.repeat(Math.min(tr, 3))}${'<i></i>'.repeat(Math.min(tk, 3))}</span></button>`;
+  }).join('');
+  const any = W.tasks.filter(t => t.day == null);
+  const goalRow = (g, i) => {
+    const p = goalProgress(g, wk), col = p.done ? '#a3ff5e' : !g.kind ? 'var(--muted)' : p.p >= elapsed - 0.15 ? '#a3ff5e' : '#ffb341';
+    return `<div class="w1-g ${p.done ? 'done' : ''}">
+      <div class="row">${g.kind ? '' : `<button class="wt-chk ${p.done ? 'on' : ''}" data-action="wk-goal-tick" data-wk="${wk}" data-i="${i}" aria-label="${L2('Done', 'Hotovo')}">${p.done ? icon('check') : ''}</button>`}
+        <span class="w1-gt">${esc(g.text)}</span>${p.txt ? `<b class="num" style="color:${col}">${p.txt}</b>` : p.done ? `<b style="color:#a3ff5e">✓</b>` : ''}</div>
+      ${g.kind ? p2Bar(p.p, col) : ''}</div>`;
+  };
+  return `<div class="no-tr w1">
+  ${p2Head(label, `<div class="row w1-nav"><button class="icon-btn" data-action="wk-week" data-dir="-1" aria-label="${L2('Previous week', 'Předchozí týden')}">${icon('left')}</button>
+    <span class="small muted num">${weekRange(wk)}</span>
+    <button class="icon-btn" data-action="wk-week" data-dir="1" aria-label="${L2('Next week', 'Další týden')}">${icon('right')}</button></div>`)}
+  <div class="card p2-side">
+    ${p2Ring(c.all ? c.done / c.all : 0, '#a3ff5e', c.all ? `${c.done}/${c.all}` : '–', L2('done', 'hotovo'))}
+    <div class="p2-st"><b>${!c.all ? L2('Nothing planned yet', 'Zatím nic naplánováno') : !left ? L2('All done 🎉', 'Vše hotovo 🎉') : L2(`${left} to do`, `${left} zbývá`)} · ${when}</b>
+      ${trAll ? `<span class="small muted num">${L2(`${trDone} of ${trAll} trainings`, `${trDone} z ${trAll} tréninků`)}</span>` : ''}
+      ${wg != null ? `<span class="small muted">${L2('Week grade so far', 'Známka týdne zatím')} <span class="gr gr-${gradeOf(wg)}">${gradeOf(wg)}</span></span>` : ''}</div>
+  </div>
+  <div class="w1-strip">${strip}</div>
+  <div class="w1-day">${dayCard(wk, sel)}</div>
+  <div class="card w1-card">
+    <div class="w1-h"><span>${L2('Goals', 'Cíle')}</span><button class="chip-btn" data-action="wk-plan" data-wk="${wk}" data-step="0">${icon(W.goals.length ? 'edit' : 'plus')} ${W.goals.length ? L2('Edit', 'Upravit') : L2('Add', 'Přidat')}</button></div>
+    ${W.goals.length ? W.goals.map(goalRow).join('') : `<p class="small muted" style="margin:0">${L2('Up to 3 goals for the week. Sleep, protein, training and weight track themselves.', 'Až 3 cíle na týden. Spánek, bílkoviny, trénink a váha se počítají samy.')}</p>`}
+  </div>
+  <div class="card w1-card">
+    <div class="w1-h"><span>${L2('Any day', 'Kdykoli v týdnu')}${any.length ? ` · <span class="num">${any.filter(t => t.done).length}/${any.length}</span>` : ''}</span><button class="chip-btn" data-action="wk-task-add" data-wk="${wk}" data-day="">${icon('plus')} ${L2('Add', 'Přidat')}</button></div>
+    ${any.length ? any.map(t => taskRow(t, wk)).join('') : `<p class="small muted" style="margin:0">${L2('Things to do this week without a set day.', 'Věci na tento týden bez pevného dne.')}</p>`}
+  </div>
+  ${!W.planned && wk >= cur ? `<button class="btn primary wk-next" data-action="wk-plan" data-wk="${wk}" data-step="0">${L2('Plan this week', 'Naplánovat tento týden')}</button>` : ''}
+  ${wk <= cur ? `<button class="btn wk-next" data-action="wk-plan" data-wk="${nextWeekKey(cur)}" data-step="0">${weekData(nextWeekKey(cur)).planned ? L2('Change next week', 'Upravit příští týden') : L2('Plan next week', 'Naplánovat příští týden')}</button>` : ''}
+  </div>`;
+};
+views.week.after = () => {};
+actions['wk-goto'] = d => { wkSel = { wk: weekView || weekStart(), i: +d.i }; render(); };
+
+/* ---------- Monthly report (R1): the month's grade, four numbers, best and weakest day, the coach's summary ---------- */
+let reportOpen = false;
+views.report = () => {
+  const months = reportMonths();
+  if (!reportMonth || !months.includes(reportMonth)) reportMonth = months.find(m => state.reports[m]) || (new Date().getDate() <= 7 && months[1]) || months[0] || ymOf(dkey());
+  const ym = reportMonth, r = state.reports[ym], s = monthStats(ym), busy = reportBusy === ym;
+  const list = months.length ? months : [ym], mi = list.indexOf(ym);
+  const graded = ym => monthDaysList(ym).map(d => ({ d, s: dayScore(d) })).filter(x => x.s != null);
+  const g = graded(ym), mg = g.length ? avg(g.map(x => x.s)) : null;
+  const pg = graded(prevYm(ym)), pmg = pg.length >= 5 ? avg(pg.map(x => x.s)) : null;
+  const best = g.length >= 3 ? g.reduce((a, b) => b.s > a.s ? b : a) : null, worst = g.length >= 3 ? g.reduce((a, b) => b.s < a.s ? b : a) : null;
+  const wd = s?.weightStart != null && s.weightEnd != null ? r1(s.weightEnd - s.weightStart) : null;
+  const dec = v => String(v).replace('.', LANG === 'cs' ? ',' : '.');
+  const mname = ym => { const [y, m] = ym.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString(LANG === 'cs' ? 'cs-CZ' : 'en-GB', { month: 'long', year: 'numeric' }); };
+  const tile = (v, l) => `<div class="card r1-t"><b class="num">${v}</b><span class="small muted">${l}</span></div>`;
+  const dayBtn = (x, l) => `<button class="r1-day" data-action="you-day" data-date="${x.d}"><span class="gr gr-${gradeOf(x.s)}">${gradeOf(x.s)}</span><span>${l} · ${fmtDate(x.d, { weekday: 'short', day: 'numeric', month: 'numeric' })}</span>${icon('right', 'chev')}</button>`;
+  const head = p2Head(L2('Monthly report', 'Měsíční zpráva'), `<div class="row w1-nav">
+    <button class="icon-btn" data-action="rp-month" data-ym="${list[mi + 1] || ''}" ${list[mi + 1] ? '' : 'disabled'} aria-label="${L2('Earlier month', 'Dřívější měsíc')}">${icon('left')}</button>
+    <span class="small muted r1-m">${mname(ym)}</span>
+    <button class="icon-btn" data-action="rp-month" data-ym="${list[mi - 1] || ''}" ${mi > 0 ? '' : 'disabled'} aria-label="${L2('Later month', 'Pozdější měsíc')}">${icon('right')}</button></div>`);
+  return `<div class="no-tr">${head}
+  <div class="card p2-side">
+    ${p2Ring(mg != null ? mg / 10 : 0, mg != null ? GRADE_COL[gradeOf(mg)] : '#a3ff5e', mg != null ? gradeOf(mg) : '–', L2('month', 'měsíc'))}
+    <div class="p2-st"><b>${mg != null ? scoreHead(mg, 30) : L2('No grades yet', 'Zatím bez známek')}</b>
+      <span class="small muted num">${[wd != null ? `${wd > 0 ? '+' : wd < 0 ? '−' : ''}${dec(Math.abs(wd))} kg` : '', g.length ? L2(`${g.length} ${g.length === 1 ? 'day' : 'days'} graded`, `${g.length} ${plCs(g.length, 'den', 'dny', 'dní')} se známkou`) : ''].filter(Boolean).join(' · ') || L2('Log food or plan your week to get day grades.', 'Zapisuj jídlo nebo plánuj týden a dny dostanou známku.')}</span>
+      ${mg != null && pmg != null ? `<span class="small" style="color:${mg >= pmg + 0.2 ? '#a3ff5e' : mg <= pmg - 0.2 ? '#ff8a3d' : 'var(--muted)'}">${mg >= pmg + 0.2 ? L2('Better than last month', 'Lepší než minulý měsíc') : mg <= pmg - 0.2 ? L2('Weaker than last month', 'Slabší než minulý měsíc') : L2('About the same as last month', 'Podobně jako minulý měsíc')}</span>` : ''}</div>
+  </div>
+  ${s ? `<div class="r1-tiles">
+    ${tile(s.habitRate != null ? Math.round(s.habitRate * 100) + ' %' : '–', L2('habits', 'návyky'))}
+    ${tile(s.kcal ? fmtKcal(s.kcal) : '–', 'kcal')}
+    ${tile(s.sleep ? fmtHM(s.sleep) : '–', L2('sleep', 'spánek'))}
+    ${tile(s.mood ? dec(round(s.mood, 1)) : '–', L2('mood', 'nálada'))}
+  </div>` : ''}
+  ${best && worst && best.d !== worst.d ? `<div class="card r1-days">${dayBtn(best, L2('Best day', 'Nejlepší den'))}${dayBtn(worst, L2('Weakest day', 'Nejslabší den'))}</div>` : ''}
+  <div class="card r1-coach">
+    <div class="row r1-ch">${icon('sparkles')}<b>${L2('Coach’s summary', 'Shrnutí od kouče')}</b></div>
+    ${busy ? `<div class="md" id="report-live">${renderMd(reportText) || skeletonBlock(4)}</div>`
+      : r ? `<div class="md r1-txt ${reportOpen ? 'open' : ''}">${renderMd(r.text)}</div>
+          <div class="row r1-act"><button class="chip-btn" data-action="rp-more">${reportOpen ? L2('Show less', 'Méně') : L2('Read all', 'Číst vše')}</button>
+            <span class="small muted">${L2('Written', 'Napsáno')} ${fmtDate(r.date)}</span><span class="spacer"></span>
+            <button class="chip-btn" data-action="report-gen" data-id="${ym}">↻ ${L2('Rewrite', 'Přepsat')}</button></div>`
+      : getKey() ? `<p class="small muted" style="margin:0 0 10px">${L2('The coach reads your month and writes what went well, what to work on and 3 things to focus on next month.', 'Kouč projde tvůj měsíc a napíše, co se povedlo, na čem zapracovat a 3 věci na příští měsíc.')}</p>
+          <button class="btn primary" data-action="report-gen" data-id="${ym}" style="width:100%">✦ ${L2('Write my report', 'Napsat moji zprávu')}</button>`
+      : `<p class="small muted" style="margin:0">${L2('The coach can write a summary of your month.', 'Kouč ti může napsat shrnutí měsíce.')} <a href="#coach">${L2('Set it up', 'Nastavit')}</a></p>`}
+  </div></div>`;
+};
+views.report.after = () => {};
+Object.assign(actions, {
+  'rp-month': d => { if (d.ym) { reportMonth = d.ym; reportOpen = false; render(); } },
+  'rp-more': () => { reportOpen = !reportOpen; render(); },
+});
+
+/* ---------- Edit forms (F1): short lists become chips, numbers get − / + buttons, colours become swatches ---------- */
+const openFormBase = openForm;
+openForm = function (opts) {
+  openFormBase(opts);
+  const form = $('#modal form');
+  if (!form) return;
+  form.classList.add('f1');
+  form.querySelectorAll('label.field > select').forEach(sel => {
+    const opts = [...sel.options];
+    if (opts.length < 2 || opts.length > 8) return;
+    const area = sel.name === 'areaId', seg = !area && opts.length <= 3 && opts.every(o => o.text.length <= 14);
+    const box = document.createElement('div');
+    box.className = seg ? 'f1-seg' : 'f1-chips';
+    box.innerHTML = opts.map(o => {
+      const a = area ? state.areas.find(x => x.id === o.value) : null;
+      return `<button type="button" class="${o.value === sel.value ? 'on' : ''}" data-v="${esc(o.value)}" ${a ? `style="--c:${esc(a.color)}"` : ''}>${a ? '<i></i>' : ''}${esc(o.text)}</button>`;
+    }).join('');
+    box.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      e.preventDefault();
+      sel.value = b.dataset.v; sel.dispatchEvent(new Event('change', { bubbles: true }));
+      box.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    });
+    sel.hidden = true; sel.after(box);
+  });
+  form.querySelectorAll('label.field > input[inputmode=decimal]').forEach(inp => {
+    const wrap = document.createElement('span');
+    wrap.className = 'f1-step';
+    inp.before(wrap);
+    wrap.innerHTML = `<button type="button" data-d="-1" aria-label="−">−</button>`;
+    wrap.append(inp);
+    wrap.insertAdjacentHTML('beforeend', `<button type="button" data-d="1" aria-label="+">+</button>`);
+    wrap.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      e.preventDefault();
+      const v = (num(inp.value) ?? 0) + +b.dataset.d;
+      inp.value = String(round(v, 2)).replace('.', LANG === 'cs' ? ',' : '.');
+    });
+  });
+  form.querySelectorAll('label.field > input[type=color]').forEach(inp => {
+    const box = document.createElement('div');
+    box.className = 'f1-sw';
+    const v0 = inp.value.toLowerCase(), cols = PALETTE.includes(v0) ? PALETTE : [v0, ...PALETTE];
+    box.innerHTML = cols.map(c => `<button type="button" class="${c === inp.value.toLowerCase() ? 'on' : ''}" style="--c:${c}" data-c="${c}" aria-label="${c}"></button>`).join('');
+    box.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      e.preventDefault(); inp.value = b.dataset.c;
+      box.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    });
+    inp.hidden = true; inp.after(box);
+  });
+};

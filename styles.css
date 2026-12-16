@@ -1896,3 +1896,77 @@ button.g2 { cursor: pointer; }
 .la-btns { justify-content: flex-end; gap: 8px; margin-top: 12px; flex-wrap: nowrap; }
 .la-nt { padding: 4px 0; }
 .la-pills button.sel { background: var(--c); color: #0b0f0c; font-weight: 600; }
+
+/* v76 This week (W1) */
+.w1-nav { flex-wrap: nowrap; gap: 2px; }
+.w1-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-bottom: 10px; }
+.w1-d { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 0 6px; border-radius: 12px; border: 1px solid transparent; background: var(--panel); color: var(--muted); font: inherit; font-size: .75rem; cursor: pointer; }
+.w1-d small { font-size: .95rem; color: var(--text); font-weight: 600; }
+.w1-d.past small { color: var(--muted); }
+.w1-d.today small { color: var(--accent); }
+.w1-d.sel { border-color: var(--accent); background: var(--accent-soft); }
+.w1-d .wds-dots { min-height: 6px; margin-top: 2px; }
+.w1-day .wd-card { width: auto; border-radius: 18px; margin-bottom: 12px; padding: 12px 14px 6px; }
+.w1-day .wd-card.is-today { border-color: var(--border); }
+.w1-card { padding: 12px 14px; margin-bottom: 12px; }
+.w1-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; color: var(--muted); font-size: .85rem; }
+.w1-h .chip-btn { padding: 4px 10px; font-size: .8rem; display: inline-flex; align-items: center; gap: 4px; }
+.w1-h .chip-btn .i { width: 14px; height: 14px; }
+.w1-g { padding: 8px 0; border-top: 1px solid var(--border); }
+.w1-h + .w1-g { border-top: 0; }
+.w1-g .row { flex-wrap: nowrap; gap: 10px; }
+.w1-gt { flex: 1; min-width: 0; }
+.w1-g.done .w1-gt { color: var(--muted); }
+.w1-g .p2-bar { margin-top: 7px; }
+.w1-g .wt-chk.on { background: var(--accent); border-color: var(--accent); }
+.w1-card .wt-row:first-of-type { border-top: 0; }
+
+/* v76 Monthly report (R1) */
+.r1-m { min-width: 0; white-space: nowrap; text-transform: capitalize; }
+.icon-btn[disabled] { opacity: .3; pointer-events: none; }
+.r1-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.r1-t { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 4px; margin: 0; text-align: center; min-width: 0; }
+.r1-t b { font-size: 1rem; white-space: nowrap; }
+.r1-days { padding: 4px 14px; margin-bottom: 12px; }
+.r1-day { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; border: 0; border-top: 1px solid var(--border); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; padding: 0; }
+.r1-day:first-child { border-top: 0; }
+.r1-day span:nth-child(2) { flex: 1; }
+.r1-day .chev { width: 16px; height: 16px; color: var(--muted); }
+.r1-coach { padding: 14px; margin-bottom: 12px; }
+.r1-ch { flex-wrap: nowrap; gap: 8px; margin-bottom: 8px; }
+.r1-ch .i { width: 18px; height: 18px; color: #b18cff; }
+.r1-txt:not(.open) { max-height: 7.5em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
+.r1-act { flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
+/* v76 Edit forms (F1) */
+.f1 .field-row:has([data-field=icon]) { grid-template-columns: 64px 1fr; }
+.f1 [data-field=icon] input { text-align: center; font-size: 1.3rem; padding-left: 0; padding-right: 0; }
+.f1-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.f1-chips button, .f1-seg button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--border); background: var(--panel-2); color: var(--muted); font: inherit; font-size: .85rem; cursor: pointer; }
+.f1-chips button i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.f1-chips button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+.f1-chips button[style*="--c"].on { background: color-mix(in srgb, var(--c) 22%, transparent); border-color: var(--c); }
+.f1-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; padding: 3px; border-radius: 12px; background: var(--bg); }
+.f1-seg button { border: 0; border-radius: 9px; background: none; padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.f1-seg button.on { background: var(--panel-2); color: var(--text); font-weight: 600; }
+.f1-step { display: flex; align-items: center; gap: 6px; }
+.f1-step input { flex: 1; min-width: 0; text-align: center; }
+.f1-step button { flex: 0 0 38px; height: 38px; border-radius: 11px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font: inherit; font-size: 1.2rem; line-height: 1; cursor: pointer; }
+.f1-sw { display: flex; flex-wrap: wrap; gap: 8px; }
+.f1-sw button { width: 32px; height: 32px; border-radius: 50%; border: 2px solid transparent; background: var(--c); box-shadow: inset 0 0 0 3px var(--panel-solid); cursor: pointer; }
+.f1-sw button.on { border-color: var(--c); }
+.f1 .form-actions .btn.primary { flex: 1; }
+
+/* v76 Sunday planning (P1) */
+.pl-prog i { height: 4px; }
+.pl-q { font-size: 1.35rem; margin-top: 4px; }
+.pl .pl-list:not(:has(.pl-tday)) { background: none; border: 0; padding: 0; margin: 12px 0 6px; box-shadow: none; }
+.pl .pl-list:not(:has(.pl-tday)) .pl-item { border: 1px solid var(--border); border-radius: 14px; background: var(--panel-solid); padding: 4px 6px 4px 12px; margin-bottom: 8px; min-height: 50px; }
+.pl .pl-list:not(:has(.pl-tday)) .pl-in { border: 1px solid var(--border); border-radius: 14px; background: var(--panel-solid); padding: 6px; }
+.pl .pl-in input { border: 0; background: none; }
+.pl .wg-n { border-radius: 8px; background: var(--panel-2); color: var(--text); }
+.pl-auto { padding: 2px 8px; border-radius: 7px; background: rgba(61, 217, 255, .13); color: #3dd9ff; font-size: .75rem; }
+.pl-last { margin: 10px 0 4px; }
+.pl-chips .chip-btn::before { content: '+ '; color: var(--accent); }
+.pl-next { border-radius: 14px; }
+.f1 .field-row:has(.f1-chips) { grid-template-columns: 1fr; }

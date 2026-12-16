@@ -120,7 +120,7 @@ registerCs({
   // ---------- Habits ----------
   'Small actions compound. Tap a square to check off a day; tap a name to edit.': 'Malé kroky se sčítají. Klepnutím na čtverec odškrtneš den, klepnutím na název návyk upravíš.',
   'New habit': 'Nový návyk', 'Habit': 'Návyk', 'Streak': 'Série', 'Edit habit': 'Upravit návyk', 'Create habit': 'Vytvořit návyk', 'Life area': 'Oblast života',
-  'How often': 'Jak často', 'Every day': 'Každý den', 'On specific days': 'Ve vybrané dny', 'A number of times per week': 'Několikrát týdně', 'Weekdays': 'Pracovní dny',
+  'How often': 'Jak často', 'Every day': 'Každý den', 'On specific days': 'Ve vybrané dny', 'Some days': 'Vybrané dny', 'Times a week': 'Párkrát týdně', 'Icon': 'Ikona', 'A number of times per week': 'Několikrát týdně', 'Weekdays': 'Pracovní dny',
   'Times per week': 'Kolikrát týdně', 'Amount per day': 'Množství za den', 'Reminder time (optional)': 'Čas připomenutí (nepovinné)',
   'Adds a repeating reminder to your Google Calendar': 'Přidá opakované připomenutí do Google Kalendáře', 'glasses, pages…': 'sklenice, stránky…',
   'Reminders': 'Připomenutí', 'Reminders are added to your': 'Připomenutí se přidají do tvého',
