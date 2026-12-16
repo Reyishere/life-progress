@@ -326,7 +326,7 @@ function aiItemsHtml() {
   const c = addCtx, items = c.ai?.items || [];
   if (!items.length || c.aiSource !== c.tab) return ''; // results belong to the tab that asked for them
   return `<div class="food-list">${items.map((it, i) => `<label class="ai-item"><input type="checkbox" data-fa-ai="on" data-i="${i}" ${it.on ? 'checked' : ''}>
-      <span class="fr-name">${esc(it.name)}${it.conf === 'low' ? ' <span class="conf-low" title="Hard to see — check the amount">check</span>' : ''}</span>
+      ${typeof rateFood === 'function' ? gradeChip(rateFood(it, c.date)) : ''}<span class="fr-name">${esc(it.name)}${it.conf === 'low' ? ' <span class="conf-low" title="Hard to see — check the amount">check</span>' : ''}</span>
       <input type="text" inputmode="decimal" autocomplete="off" class="grams-in" data-fa-ai="grams" data-i="${i}" value="${it.grams}" min="1" step="any" aria-label="grams"><span class="muted small">g</span>
       <span class="fr-meta" id="fa-ai-m${i}">${fmtKcal(it.kcal)} kcal · P ${it.protein} · C ${it.carbs} · F ${it.fat}</span></label>`).join('')}</div>
     <p class="small muted" style="margin:0">${esc(c.ai.note || '')}</p>${typeof sourcesHtml === 'function' ? sourcesHtml(c.ai.sources) : ''}
@@ -906,6 +906,8 @@ function tabBody() {
       <p class="small muted" style="margin:0">Enter values for the amount you ate. Tip: on a label, use the “per 100 g” column with amount 100.</p>
     </form>`;
 }
+// The rating card while adding (R1): how this amount fits today, given what's already eaten.
+const addRatingHtml = (m, grams) => typeof rateFood === 'function' && addCtx ? ratingCardHtml(rateFood({ ...m, grams }, addCtx.date, dayTotals(addCtx.date))) : '';
 function amountStep() {
   const s = addCtx.sel, f = s.food;
   const m = macrosFor(f.per, s.grams);
@@ -919,6 +921,7 @@ function amountStep() {
       ${sv ? `<div class="row" style="align-self:flex-end">${[0.5, 1, 2].map(x => `<button type="button" class="btn sm" data-fa="srv" data-x="${x}">${x === 0.5 ? '½' : x}× ${esc(sv.label)}</button>`).join('')}</div>` : ''}
     </div>
     <div class="calc" id="fa-calc">${calcHtml(m)}</div>
+    <div id="fa-rate">${addRatingHtml(m, s.grams)}</div>
     <div class="row"><button type="button" class="btn primary" data-fa="add">Add to diary</button></div>`;
 }
 // Without its own (empty) poster, Android shows a grey crossed-out camera until the first picture arrives.
@@ -1093,7 +1096,7 @@ function addDialogInput(e) {
   if (t.id === 'fa-q') { c.q = t.value; $('#fa-list').innerHTML = mineListHtml(); }
   else if (t.id === 'fa-sq') c.sq = t.value;
   else if (t.id === 'fa-ai') c.aiText = t.value;
-  else if (t.id === 'fa-grams') { const g = num(t.value); if (g > 0) { c.sel.grams = g; $('#fa-calc').innerHTML = calcHtml(macrosFor(c.sel.food.per, g)); } }
+  else if (t.id === 'fa-grams') { const g = num(t.value); if (g > 0) { c.sel.grams = g; const m = macrosFor(c.sel.food.per, g); $('#fa-calc').innerHTML = calcHtml(m); const r = $('#fa-rate'); if (r) r.innerHTML = addRatingHtml(m, g); } }
   else if (t.dataset.faAi) {
     const it = c.ai.items[+t.dataset.i];
     if (t.dataset.faAi === 'on') it.on = t.checked;
@@ -1162,6 +1165,40 @@ function progressRow(label, val, target, unit) {
     <div class="bar"><i style="width:${Math.min(100, p * 100)}%;${over ? 'background:var(--warn)' : ''}"></i></div>
   </div>`;
 }
+// The lower part of the Food page: vitamins and minerals, the last 7 days and weight (folded on phones).
+function foodExtras(k) {
+  const n = nut(), t = dayTargets(k), today = dkey();
+  const days7 = Array.from({ length: 7 }, (_, i) => dkey(addDays(parseKey(k), i - 6)));
+  const wk = Object.keys(n.weight).sort(), wk60 = wk.filter(d => d >= dkey(addDays(new Date(), -90))), wToday = n.weight[k];
+  return `
+      ${microCard(k)}
+      <details class="card fold" ${isWide() ? 'open' : ''}>
+        <summary><h2>Last 7 days</h2><span class="small muted">kcal${t ? ` · target ${fmtKcal(t.kcal)}` : ''}</span><span class="spacer"></span>${icon('right', 'chev')}</summary><div class="fold-body">
+        ${columnChart(days7.map(d => { const v = dayTotals(d).kcal; return { name: parseKey(d).toLocaleDateString(undefined, { weekday: 'narrow' }), value: v || null, label: true, title: `${fmtDate(d, { weekday: 'short', month: 'short', day: 'numeric' })}: ${fmtKcal(v)} kcal` }; }),
+          { max: Math.max(t?.kcal * 1.25 || 0, ...days7.map(d => dayTotals(d).kcal), 1000), fmt: v => fmtKcal(v) })}
+        ${(() => {
+          const logged = days7.filter(d => dayTotals(d).kcal > 0);
+          if (!logged.length) return '';
+          const a = avg(logged.map(d => dayTotals(d).kcal)), ap = avg(logged.map(d => dayTotals(d).protein));
+          return `<p class="small muted" style="margin:8px 0 0">Average on ${logged.length} logged day${logged.length > 1 ? 's' : ''}: <b>${fmtKcal(a)} kcal</b>, ${Math.round(ap)} g protein.</p>`;
+        })()}
+      </div></details>
+
+      <details class="card fold" ${isWide() ? 'open' : ''}>
+        <summary><h2>Weight</h2>${wk.length >= 2 ? (() => { const d = n.weight[wk.at(-1)] - n.weight[wk[0]]; return `<span class="small ${d <= 0 ? 'up' : 'muted'}">${d > 0 ? '+' : ''}${r1(d)} kg since ${fmtDate(wk[0])}</span>`; })() : `<span class="small muted">${wToday != null ? wToday + ' kg' : ''}</span>`}<span class="spacer"></span>${icon('right', 'chev')}</summary><div class="fold-body">
+        <form id="weight-form" class="row" style="flex-wrap:nowrap">
+          <input name="kg" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 82.4" value="${wToday ?? ''}" style="width:110px">
+          <button class="btn" type="submit">${wToday != null ? 'Update' : 'Log'} ${k === today ? 'today' : fmtDate(k)}</button>
+        </form>
+        <div style="margin-top:12px">${wk60.length >= 2 ? (() => {
+          const vals = wk60.map(d => n.weight[d]);
+          const lo = Math.floor(Math.min(...vals) - 1), hi = Math.ceil(Math.max(...vals) + 1);
+          return lineChart([{ name: 'Weight', color: 'var(--accent)', values: vals }], wk60.map(d => fmtDate(d)), { min: lo, max: hi, ticks: 4 });
+        })() : '<p class="small muted" style="margin:0">Log your weight a few times a week (same time of day) to see the trend.</p>'}</div>
+        ${weightHistoryHtml(6)}
+        <a href="#photos" class="small" style="display:inline-block;margin-top:10px">📸 Progress photos →</a>
+      </div></details>`;
+}
 views.food = () => {
   const n = nut(), t = dayTargets(foodDate), k = foodDate, today = dkey();
   const tot = dayTotals(k), entries = dayEntries(k);
@@ -1217,33 +1254,7 @@ views.food = () => {
     </div>
 
     <div class="stack">
-      ${microCard(k)}
-      <details class="card fold" ${isWide() ? 'open' : ''}>
-        <summary><h2>Last 7 days</h2><span class="small muted">kcal${t ? ` · target ${fmtKcal(t.kcal)}` : ''}</span><span class="spacer"></span>${icon('right', 'chev')}</summary><div class="fold-body">
-        ${columnChart(days7.map(d => { const v = dayTotals(d).kcal; return { name: parseKey(d).toLocaleDateString(undefined, { weekday: 'narrow' }), value: v || null, label: true, title: `${fmtDate(d, { weekday: 'short', month: 'short', day: 'numeric' })}: ${fmtKcal(v)} kcal` }; }),
-          { max: Math.max(t?.kcal * 1.25 || 0, ...days7.map(d => dayTotals(d).kcal), 1000), fmt: v => fmtKcal(v) })}
-        ${(() => {
-          const logged = days7.filter(d => dayTotals(d).kcal > 0);
-          if (!logged.length) return '';
-          const a = avg(logged.map(d => dayTotals(d).kcal)), ap = avg(logged.map(d => dayTotals(d).protein));
-          return `<p class="small muted" style="margin:8px 0 0">Average on ${logged.length} logged day${logged.length > 1 ? 's' : ''}: <b>${fmtKcal(a)} kcal</b>, ${Math.round(ap)} g protein.</p>`;
-        })()}
-      </div></details>
-
-      <details class="card fold" ${isWide() ? 'open' : ''}>
-        <summary><h2>Weight</h2>${wk.length >= 2 ? (() => { const d = n.weight[wk.at(-1)] - n.weight[wk[0]]; return `<span class="small ${d <= 0 ? 'up' : 'muted'}">${d > 0 ? '+' : ''}${r1(d)} kg since ${fmtDate(wk[0])}</span>`; })() : `<span class="small muted">${wToday != null ? wToday + ' kg' : ''}</span>`}<span class="spacer"></span>${icon('right', 'chev')}</summary><div class="fold-body">
-        <form id="weight-form" class="row" style="flex-wrap:nowrap">
-          <input name="kg" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 82.4" value="${wToday ?? ''}" style="width:110px">
-          <button class="btn" type="submit">${wToday != null ? 'Update' : 'Log'} ${k === today ? 'today' : fmtDate(k)}</button>
-        </form>
-        <div style="margin-top:12px">${wk60.length >= 2 ? (() => {
-          const vals = wk60.map(d => n.weight[d]);
-          const lo = Math.floor(Math.min(...vals) - 1), hi = Math.ceil(Math.max(...vals) + 1);
-          return lineChart([{ name: 'Weight', color: 'var(--accent)', values: vals }], wk60.map(d => fmtDate(d)), { min: lo, max: hi, ticks: 4 });
-        })() : '<p class="small muted" style="margin:0">Log your weight a few times a week (same time of day) to see the trend.</p>'}</div>
-        ${weightHistoryHtml(6)}
-        <a href="#photos" class="small" style="display:inline-block;margin-top:10px">📸 Progress photos →</a>
-      </div></details>
+      ${foodExtras(k)}
     </div>
   </div>`;
 };

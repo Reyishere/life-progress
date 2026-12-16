@@ -179,24 +179,24 @@ function sourcesOf(content) {
   for (const b of content) for (const c of (b.type === 'text' && b.citations) || []) if (c.url && !seen.has(c.url)) seen.set(c.url, { url: c.url, title: c.title || '' });
   return [...seen.values()].slice(0, 5);
 }
-async function callClaude({ system, messages, onText, effort = 'medium', format = null, signal = null, web = false, onStatus = null }) {
-  try { return await callClaudeOnce({ system, messages, onText, effort, format, signal, web, onStatus }); }
+async function callClaude({ system, messages, onText, effort = 'medium', format = null, signal = null, web = false, onStatus = null, modelId = null }) {
+  try { return await callClaudeOnce({ system, messages, onText, effort, format, signal, web, onStatus, modelId }); }
   catch (e) {
     // Web search can be switched off for an API organization (Console → Settings → Privacy): answer without it.
     if (web && !e.aborted && /web[_ ]?(search|fetch)/i.test(`${e.raw || ''} ${e.message || ''}`)) {
       toast(L2('Web search is off for your API account, answering without it.', 'Hledání na webu je u tvého API účtu vypnuté, odpovím bez něj.'), 5000);
-      return callClaudeOnce({ system, messages, onText, effort, format, signal, web: false, onStatus });
+      return callClaudeOnce({ system, messages, onText, effort, format, signal, web: false, onStatus, modelId });
     }
     throw e;
   }
 }
-async function callClaudeOnce({ system, messages, onText, effort = 'medium', format = null, signal = null, web = false, onStatus = null }) {
+async function callClaudeOnce({ system, messages, onText, effort = 'medium', format = null, signal = null, web = false, onStatus = null, modelId = null }) {
   const key = getKey();
   if (!key) throw new Error('Add your API key in Coach settings first.');
   const sdk = await loadSdk();
   if (signal?.aborted) throw abortedError(); // Stop pressed while the AI library was loading
   const client = new sdk.default({ apiKey: key, dangerouslyAllowBrowser: true });
-  const model = currentModel();
+  const model = (modelId && AI_MODELS.find(m => m.id === modelId)) || currentModel(); // small jobs can ask for the cheapest model
   if (LANG === 'cs') { // answer in the app's language
     const extra = 'Write all user-facing text (answers, notes, names of foods) in natural, friendly Czech (čeština).';
     system = Array.isArray(system) ? [...system, { type: 'text', text: extra }] : `${system}\n\n${extra}`;
