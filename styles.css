@@ -1985,3 +1985,37 @@ button.g2 { cursor: pointer; }
 .quick-row.q4 .quick-ic .i { width: 19px; height: 19px; }
 .fr-tools { justify-content: center; flex-wrap: wrap; }
 .fr-tools .diet-chip { align-self: center; }
+
+/* v78 Drinks and water (D1 + L1) */
+.dw1 { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.dw-top { display: flex; align-items: center; gap: 14px; }
+.dw-bottle { width: 50px; height: 96px; flex: none; }
+.dw-b-bg { fill: var(--panel-2); }
+.dw-b-line { fill: none; stroke: rgba(255, 255, 255, .16); stroke-width: 1.2; }
+.dw-st { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: .85rem; }
+.dw-num { display: inline-flex; align-items: baseline; gap: 4px; border: 0; background: none; color: var(--text); font: inherit; padding: 0; cursor: pointer; text-align: left; }
+.dw-num b { font-size: 1.7rem; letter-spacing: -.02em; }
+.dw-num .i { width: 14px; height: 14px; color: var(--muted); align-self: center; }
+.dw-kinds { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 0 14px; }
+.dw-kinds::-webkit-scrollbar { display: none; }
+.dw-kinds .chip-btn { white-space: nowrap; }
+.dw-kinds .chip-btn.on { background: rgba(61, 217, 255, .13); border-color: rgba(61, 217, 255, .55); color: #3dd9ff; }
+.dw-add { display: flex; gap: 6px; align-items: center; }
+.dw-main { flex: 1; min-height: 44px; background: #3dd9ff; color: #04161c; border: 0; font-weight: 700; }
+.dw-add .chip-btn { min-height: 44px; min-width: 50px; justify-content: center; }
+.dw-note { margin: 0; }
+.dw-sum { display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); min-height: 34px; }
+.dw-pills { flex: 1; display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.dw-pill { padding: 3px 9px; border-radius: 99px; background: var(--panel-2); font-size: .85rem; white-space: nowrap; }
+.dw-edit { flex: none; color: #3dd9ff; }
+.dw-sheet { gap: 10px; }
+.dw-sh-h { flex-wrap: nowrap; }
+.dw-sh-h h2 { margin: 0; }
+.dw-grp { padding: 10px 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+.dw-gh { flex-wrap: nowrap; gap: 8px; }
+.dw-ic { width: 30px; height: 30px; border-radius: 9px; background: var(--panel-2); display: grid; place-items: center; flex: none; }
+.dw-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.dw-tc { display: inline-flex; align-items: center; border-radius: 10px; background: var(--panel-2); overflow: hidden; }
+.dw-tc button { border: 0; background: none; color: var(--text); font: inherit; font-size: .82rem; padding: 7px 4px 7px 10px; cursor: pointer; }
+.dw-tc .dw-x { color: var(--muted); padding: 7px 10px 7px 6px; font-size: .95rem; }
+.dw-sheet .btn.dw-done { flex: 1; background: #3dd9ff; color: #04161c; }

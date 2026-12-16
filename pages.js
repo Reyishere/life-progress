@@ -515,3 +515,88 @@ openForm = function (opts) {
     inp.hidden = true; inp.after(box);
   });
 };
+
+/* ---------- Drinks and water (D1 + L1): a bottle that fills, drink chips, + buttons, one summary line, Edit sheet ---------- */
+const dwL = ml => String(Math.round(ml / 10) / 100).replace('.', LANG === 'cs' ? ',' : '.');
+const dwKcal = e => { const d = DRINKS.find(x => x.id === e.kind); return d && d.per.kcal > 0 ? macrosFor(d.per, e.ml).kcal : 0; };
+function dwGroups(k) {
+  const g = new Map();
+  waterEntries(k).forEach(e => { const id = DRINKS.some(x => x.id === e.kind) ? e.kind : 'water'; if (!g.has(id)) g.set(id, []); g.get(id).push(e); });
+  return [...g].map(([id, list]) => ({ d: DRINKS.find(x => x.id === id), list, ml: list.reduce((s, e) => s + e.ml, 0), kcal: list.reduce((s, e) => s + dwKcal(e), 0) }));
+}
+function dwBottle(p) {
+  const h = 96, y = 4 + h * (1 - Math.max(0, Math.min(1, p)));
+  const path = 'M19 2h16v10l7 9v76a5 5 0 0 1-5 5H17a5 5 0 0 1-5-5V21l7-9z';
+  return `<svg class="dw-bottle" viewBox="0 0 54 104" aria-hidden="true"><defs><clipPath id="dw-clip"><path d="${path}"/></clipPath></defs>
+    <path d="${path}" class="dw-b-bg"/>${p > 0 ? `<rect x="0" y="${y.toFixed(1)}" width="54" height="${(104 - y).toFixed(1)}" fill="#3dd9ff" opacity=".85" clip-path="url(#dw-clip)"/>` : ''}
+    <path d="${path}" class="dw-b-line"/></svg>`;
+}
+waterCard = function (k) {
+  const total = waterTotal(k), goal = waterGoal(), sel = DRINKS.find(d => d.id === drinkKind) || DRINKS[0], groups = dwGroups(k);
+  let status;
+  if (total >= goal) status = `<span style="color:#a3ff5e">${L2('Goal reached 🎉', 'Cíl splněn 🎉')}</span>`;
+  else {
+    const left = `${dwL(goal - total)} l ${L2('to go', 'zbývá')}`;
+    if (k === dkey()) {
+      const now = new Date(), hr = now.getHours() + now.getMinutes() / 60, exp = goal * Math.max(0, Math.min(1, (hr - 7) / 14));
+      status = `<span class="muted">${left}</span><span style="color:${total >= exp - 250 ? '#3dd9ff' : '#ffb341'}">${total >= exp - 250 ? L2('On track for now', 'Zatím v plánu') : L2('A bit behind: have a glass', 'Trochu pozadu: dej si sklenici')}</span>`;
+    } else status = `<span class="muted">${left}</span>`;
+  }
+  const kcal = groups.reduce((s, g) => s + g.kcal, 0);
+  return `<div class="card dw1 no-tr">
+    <div class="dw-top">${dwBottle(total / goal)}
+      <div class="dw-st"><span class="small muted">${L2('Drinks and water', 'Pití a voda')}</span>
+        <button type="button" class="dw-num" data-action="water-goal" aria-label="${L2('Change daily water goal', 'Změnit denní cíl vody')}"><b class="num">${dwL(total)}</b> <span class="muted num">/ ${dwL(goal)} l</span> ${icon('edit')}</button>
+        ${status}</div></div>
+    <div class="dw-kinds">${DRINKS.map(d => `<button class="chip-btn ${d.id === sel.id ? 'on' : ''}" data-action="drink-kind" data-id="${d.id}">${d.icon} ${tr(d.name)}</button>`).join('')}</div>
+    <div class="dw-add"><button class="btn dw-main" data-action="drink-add" data-id="250">+ 250 ml</button>
+      <button class="chip-btn num" data-action="drink-add" data-id="330">330</button><button class="chip-btn num" data-action="drink-add" data-id="500">500</button>
+      <button class="chip-btn" data-action="drink-custom" aria-label="${L2('Other amount', 'Jiné množství')}">…</button></div>
+    ${sel.per.kcal > 0 || !sel.hydrates ? `<p class="small muted dw-note">${sel.icon} ${tr(sel.name)}: ${sel.per.kcal} kcal / 100 ml${sel.hydrates ? '' : ' · ' + L2('doesn’t count toward water', 'nepočítá se do vody')}</p>` : ''}
+    <div class="dw-sum">${groups.length ? `<div class="dw-pills">${groups.map(g => `<span class="dw-pill">${g.d.icon}${groups.some(x => x !== g && x.d.icon === g.d.icon) ? ' ' + tr(g.d.name) : ''} <span class="num">×${g.list.length}</span></span>`).join('')}</div>
+      <button class="chip-btn dw-edit" data-action="dw-edit">${L2('Edit', 'Upravit')}</button>` : `<span class="small muted">${L2('No drinks yet', 'Zatím nic vypito')}</span>`}</div>
+    ${kcal ? `<p class="small muted dw-note"><span style="color:#ff8a3d" class="num">${fmtKcal(kcal)} kcal</span> ${L2('from drinks', 'z pití')}</p>` : ''}
+  </div>`;
+};
+function dwSheet(k) {
+  const dlg = $('#modal'), groups = dwGroups(k);
+  if (!groups.length) { if (dlg.open) dlg.close(); return; }
+  const all = waterEntries(k).reduce((s, e) => s + e.ml, 0);
+  dlg.innerHTML = `<div class="form dw-sheet no-tr">
+    <div class="row dw-sh-h"><h2>${L2('Today’s drinks', 'Dnešní pití')}</h2><span class="spacer"></span><span><b class="num">${dwL(all)}</b> <span class="muted">l</span></span></div>
+    <p class="small muted" style="margin:0">${L2('Tap × to delete, tap a drink to change it.', 'Ťukni na × pro smazání, na pití pro úpravu.')}</p>
+    ${groups.map(g => `<div class="dw-grp">
+      <div class="row dw-gh"><span class="dw-ic">${g.d.icon}</span><b>${tr(g.d.name)} <span class="muted num">×${g.list.length}</span></b><span class="spacer"></span>
+        <span class="small num"><span class="muted">${g.ml >= 1000 ? dwL(g.ml) + ' l' : g.ml + ' ml'}</span>${g.kcal ? ` · <span style="color:#ff8a3d">${fmtKcal(g.kcal)} kcal</span>` : ''}</span></div>
+      <div class="dw-chips">${g.list.map(e => `<span class="dw-tc"><button type="button" data-dw-ed="${e.id}"><span class="num">${e.t ? esc(e.t) + ' · ' : ''}${e.ml}</span></button><button type="button" class="dw-x" data-dw-del="${e.id}" aria-label="${L2('Delete', 'Smazat')}">×</button></span>`).join('')}</div>
+      ${g.d.hydrates ? '' : `<span class="small muted">${L2('Doesn’t count toward water', 'Nepočítá se do vody')}</span>`}
+    </div>`).join('')}
+    <div class="form-actions"><button type="button" class="btn primary dw-done" data-close>${L2('Done', 'Hotovo')}</button></div>
+  </div>`;
+  dlg.querySelector('[data-close]').addEventListener('click', () => dlg.close());
+  dlg.querySelectorAll('[data-dw-del]').forEach(b => b.addEventListener('click', () => { removeDrink(k, b.dataset.dwDel); commit(); dwSheet(k); }));
+  dlg.querySelectorAll('[data-dw-ed]').forEach(b => b.addEventListener('click', () => dwEditOne(k, b.dataset.dwEd)));
+  if (!dlg.open) dlg.showModal();
+}
+function dwEditOne(k, id) {
+  const we = waterEntries(k).find(e => e.id === id);
+  if (!we) return;
+  const d = DRINKS.find(x => x.id === we.kind) || DRINKS[0];
+  openForm({
+    title: `${d.icon} ${tr(d.name)}`,
+    fields: [[{ name: 'ml', label: L2('Amount (ml)', 'Množství (ml)'), type: 'number', value: we.ml }, { name: 't', label: L2('Time', 'Čas'), type: 'time', value: we.t || '' }]],
+    submit: L2('Save', 'Uložit'),
+    onSubmit: v => {
+      const ml = Math.round(num(v.ml) || 0), t = normTime(v.t);
+      if (!ml || ml <= 0 || ml > 5000) return L2('Enter an amount in ml', 'Zadej množství v ml');
+      if (t === null) return L2('Enter the time as HH:MM', 'Zadej čas jako HH:MM');
+      we.ml = ml; we.t = t || '';
+      const fe = we.foodId && (nut().log[k] || []).find(x => x.id === we.foodId);
+      if (fe) Object.assign(fe, { name: `${tr(d.name)} ${ml} ml`, grams: ml, t: we.t, ...macrosFor(d.per, ml) });
+      commit(); setTimeout(() => dwSheet(k), 60);
+    },
+    onDelete: () => { removeDrink(k, id); commit(); setTimeout(() => dwSheet(k), 60); },
+    deleteLabel: L2('Delete', 'Smazat'),
+  });
+}
+actions['dw-edit'] = () => dwSheet(foodDate);
