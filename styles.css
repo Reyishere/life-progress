@@ -1702,3 +1702,10 @@ button.meal-empty { display: flex; align-items: center; justify-content: space-b
 .tr-c { font-size: .8rem; } .tr-c small { font-size: .6rem; }
 /* Today starts with the week strip (no greeting header) */
 @media (max-width: 760px) { main:has(> .week-strip[data-page="today"]:first-child) { padding-top: max(12px, env(safe-area-inset-top)); } }
+
+/* Bottom menu v71: solid (not see-through) and docked to the bottom edge of the screen */
+@media (max-width: 760px) {
+  .nav { left: 0; right: 0; bottom: 0; border-radius: 24px 24px 0 0; border: 0; border-top: 1px solid var(--border); background: #0e1017; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: 0 -10px 30px -12px rgba(0, 0, 0, .8); padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); }
+  .nav-plus { box-shadow: 0 6px 22px -4px rgba(163, 255, 94, .55), 0 0 0 5px #0e1017; }
+  main { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
+}
