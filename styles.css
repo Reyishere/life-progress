@@ -1970,3 +1970,18 @@ button.g2 { cursor: pointer; }
 .pl-chips .chip-btn::before { content: '+ '; color: var(--accent); }
 .pl-next { border-radius: 14px; }
 .f1 .field-row:has(.f1-chips) { grid-template-columns: 1fr; }
+
+/* v77 You: period buttons share the whole line · Today: bigger rings, smaller actions · Food: diet chip centred */
+.you-per { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.you-per button { padding: 0; }
+.t-rings { gap: 2px; padding: 14px 2px 12px; }
+.t-ring svg { width: min(21vw, 86px); height: min(21vw, 86px); }
+.tr-c { top: calc(min(21vw, 86px) / 2); font-size: 1.05rem; }
+.tr-c small { font-size: .68rem; }
+.tr-sub { font-size: .72rem; margin-top: 5px; }
+.quick-row.q4 { margin: 8px 0 12px; gap: 6px; }
+.quick-row.q4 .quick { font-size: .7rem; gap: 4px; }
+.quick-row.q4 .quick-ic { width: 40px; height: 40px; border-radius: 13px; }
+.quick-row.q4 .quick-ic .i { width: 19px; height: 19px; }
+.fr-tools { justify-content: center; flex-wrap: wrap; }
+.fr-tools .diet-chip { align-self: center; }

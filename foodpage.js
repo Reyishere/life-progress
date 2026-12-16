@@ -225,7 +225,7 @@ function foodRing(k) {
         ${over ? `<em class="num">${fmtKcal(tot.kcal - t.kcal)} ${L2('over', 'navíc')}</em>` : ''}</span>
     </button>
     <div class="fr-ms">${macro('protein', L2('Protein', 'Bílkoviny'), '#a3ff5e')}${macro('carbs', L2('Carbs', 'Sacharidy'), '#3dd9ff')}${macro('fat', L2('Fat', 'Tuky'), '#ffb341')}</div>
-    ${t ? `<div class="fr-tools">${t.burn != null && usualWeek?.() ? `<span class="small muted">${t.burn ? L2('Training day', 'Tréninkový den') : L2('Rest day', 'Den volna')}</span>` : ''}<span class="spacer"></span>${dietBar(k, false).replace('class="diet-bar no-tr"', 'class="diet-bar no-tr fr-diet"')}</div>` : ''}
+    ${t ? `<div class="fr-tools">${t.burn != null && usualWeek?.() ? `<span class="small muted">${t.burn ? L2('Training day', 'Tréninkový den') : L2('Rest day', 'Den volna')}</span>` : ''}${dietBar(k, false).replace('class="diet-bar no-tr"', 'class="diet-bar no-tr fr-diet"')}</div>` : ''}
   </div>`;
 }
 function mealCardHtml(k, id, label, icn, es, total) {
