@@ -1667,3 +1667,9 @@ button.meal-empty { display: flex; align-items: center; justify-content: space-b
 .mc-sum > span:last-child { white-space: nowrap; }
 .mc-sum + .fd-row { border-top: 0; }
 .mc-head { min-height: 32px; }
+/* Food ring: smaller, so the meals show sooner (v67) */
+.fr-tap { width: min(42vw, 160px); }
+.fr-c b { font-size: 1.7rem; }
+.fr-c small { font-size: .78rem; }
+.food-ring { padding: 14px 14px 12px; }
+.fr-ms { margin-top: 12px; }
