@@ -68,6 +68,7 @@ function normalize(s) {
     trainer: s.trainer && typeof s.trainer === 'object' && !Array.isArray(s.trainer) ? s.trainer : null, // the trainer plan (trainer.js)
     training: s.training && typeof s.training === 'object' && !Array.isArray(s.training) ? s.training : null, // program, workouts, lifts, running plan (workout.js)
     mealplan: s.mealplan && typeof s.mealplan === 'object' && !Array.isArray(s.mealplan) ? s.mealplan : null, // meal plans, recipes, supplements, hunger notes (meals.js)
+    recovery: s.recovery && typeof s.recovery === 'object' && !Array.isArray(s.recovery) ? s.recovery : null, // check-ins, life modes, sleep coach (recovery.js)
     nutrition: {
       profile: null, targets: null, foods: [], meals: [], log: {}, weight: {}, water: {}, waterGoal: null,
       ...(s.nutrition && typeof s.nutrition === 'object' ? s.nutrition : {}),
