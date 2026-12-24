@@ -2329,3 +2329,20 @@ button.tr-tile { cursor: pointer; }
 .yr-m span { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 3px; }
 .yr-m i { width: 100%; border-radius: 4px; }
 .yr-m small { font-size: .6rem; color: var(--muted); }
+
+/* v87 Coach: briefing, recap, proactive notes, memory */
+.cx-card { padding: 12px 14px; margin-bottom: 12px; border-color: rgba(177, 140, 255, .35); }
+.cx-h { flex-wrap: nowrap; gap: 8px; }
+.cx-av { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: rgba(177, 140, 255, .16); color: #b18cff; flex: none; font-size: .85rem; }
+.cx-x { width: 28px; height: 28px; color: var(--muted); }
+.cx-lines p, .cx-msg { margin: 6px 0 0; font-size: .9rem; line-height: 1.45; }
+.cx-act { gap: 6px; margin-top: 10px; flex-wrap: wrap; align-items: center; }
+.cx-act .chip-btn { padding: 5px 11px; font-size: .8rem; text-decoration: none; }
+.cx-act .chip-btn[disabled] { opacity: .5; }
+.cx-more { margin-left: auto; }
+.cx-facts { padding: 6px 14px; margin-bottom: 12px; }
+.cx-f { display: flex; align-items: center; gap: 10px; min-height: 44px; border-top: 1px solid var(--border); }
+.cx-f:first-child { border-top: 0; }
+.cx-ft { flex: 1; min-width: 0; font-size: .9rem; }
+.cx-f .icon-btn { width: 30px; height: 30px; color: var(--muted); flex: none; }
+.cx-note { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 4px; }

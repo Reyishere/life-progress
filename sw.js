@@ -1,10 +1,10 @@
 /* Service worker: makes the app open offline.
    App files are fetched fresh when online (so updates arrive right away), but if the network
    is slow (>2 s) or offline, the saved copy is used. Other sites (AI, food database) are never cached. */
-const CACHE = 'life-progress-v86';
+const CACHE = 'life-progress-v87';
 const APP_FILES = [
   './', 'index.html', 'styles.css', 'native.js', 'i18n.js', 'i18n-cs.js', 'app.js', 'habits.js', 'activity.js', 'coach.js',
-  'nutrition.js', 'physique.js', 'ui.js', 'ux.js', 'diets.js', 'nutrients.js', 'health.js', 'weekplan.js', 'redesign.js', 'week.js', 'foodpage.js', 'youpage.js', 'pages.js', 'trainer.js', 'workout.js', 'meals.js', 'quick.js', 'recovery.js', 'growth.js', 'privacypolicy.html', 'manifest.webmanifest',
+  'nutrition.js', 'physique.js', 'ui.js', 'ux.js', 'diets.js', 'nutrients.js', 'health.js', 'weekplan.js', 'redesign.js', 'week.js', 'foodpage.js', 'youpage.js', 'pages.js', 'trainer.js', 'workout.js', 'meals.js', 'quick.js', 'recovery.js', 'growth.js', 'coachx.js', 'privacypolicy.html', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
 ];
 
