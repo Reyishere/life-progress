@@ -14,3 +14,6 @@ native/www/
 *.keystore
 keystore.properties
 *.apk
+
+# Local-only website, never published
+Formator Web/
