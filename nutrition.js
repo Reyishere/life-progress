@@ -50,7 +50,7 @@ const BASIC_FOODS = [
   ['French fries', 312, 3.4, 41, 15, '1 portion', 150],
 ].map((r, i) => ({ id: 'b' + i, name: r[0], per: { kcal: r[1], protein: r[2], carbs: r[3], fat: r[4] }, serving: r[5] ? { label: r[5], grams: r[6] } : null, source: 'basic' }));
 
-const MEALS = [['breakfast', 'Breakfast', '🌅'], ['lunch', 'Lunch', '🍲'], ['dinner', 'Dinner', '🌙'], ['snack', 'Snacks', '🍎'], ['drinks', 'Drinks', '🥤']];
+const MEALS = [['breakfast', 'Breakfast', '🌅'], ['lunch', 'Lunch', '🍲'], ['snack', 'Snacks', '🍎'], ['dinner', 'Dinner', '🌙'], ['drinks', 'Drinks', '🥤']];
 
 // Drinks: values per 100 ml. "hydrates" = counts toward the water goal (alcohol doesn't).
 const DRINKS = [
@@ -67,7 +67,6 @@ const DRINKS = [
   ['wine', 'Wine', '🍷', 83, 0.1, 2.6, 0, false],
 ].map(([id, name, icon, kcal, protein, carbs, fat, hydrates]) => ({ id, name, icon, per: { kcal, protein, carbs, fat }, hydrates }));
 let drinkKind = 'water';
-const MACROS = [['protein', 'Protein'], ['carbs', 'Carbs'], ['fat', 'Fat']];
 const OFF_FIELDS = 'code,product_name,product_name_cs,product_name_en,brands,nutriments,serving_quantity,serving_size';
 
 function nut() {
@@ -77,14 +76,16 @@ function nut() {
   return n;
 }
 const r1 = v => Math.round(v * 10) / 10;
-const fmtKcal = v => Math.round(v).toLocaleString('en-US').replace(/,/g, ' ');
+const fmtKcal = v => Math.round(v).toLocaleString('en-US').replace(/,/g, '\u00a0');
 function macrosFor(per, grams) {
   const f = grams / 100;
   return { kcal: Math.round(per.kcal * f), protein: r1(per.protein * f), carbs: r1(per.carbs * f), fat: r1(per.fat * f) };
 }
 function dayEntries(k) { return nut().log[k] || []; }
 function dayTotals(k) {
-  return dayEntries(k).reduce((t, e) => ({ kcal: t.kcal + e.kcal, protein: t.protein + e.protein, carbs: t.carbs + e.carbs, fat: t.fat + e.fat }), { kcal: 0, protein: 0, carbs: 0, fat: 0 });
+  const t = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
+  for (const e of dayEntries(k)) for (const f in t) t[f] += +e[f] || 0; // an entry with a missing number must not break the whole day
+  return t;
 }
 const mealName = id => MEALS.find(m => m[0] === id)?.[1] || 'Snacks';
 const nowTime = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
@@ -124,28 +125,6 @@ function removeDrink(date, id) {
   n.water[date] = waterEntries(date).filter(e => e.id !== id);
   if (we.foodId) n.log[date] = (n.log[date] || []).filter(e => e.id !== we.foodId);
 }
-function waterCard(k) {
-  const total = waterTotal(k), goal = waterGoal(), entries = waterEntries(k);
-  const glasses = Math.min(16, Math.round(goal / 250)), full = Math.floor(total / 250);
-  const sel = DRINKS.find(d => d.id === drinkKind) || DRINKS[0];
-  return `<div class="card water-card">
-    <div class="card-head"><h2>💧 Drinks & water</h2>
-      <div class="row"><span class="num"><b>${fmtL(total)}</b> <span class="muted">/ ${fmtL(goal)}</span></span>
-        <button class="icon-btn" title="Change daily water goal" data-action="water-goal">✎</button></div></div>
-    <div class="bar water-bar"><i style="width:${Math.min(100, total / goal * 100)}%"></i></div>
-    <div class="glasses" aria-hidden="true">${Array.from({ length: glasses }, (_, i) => `<span class="${i < full ? 'on' : ''}">💧</span>`).join('')}</div>
-    <div class="drink-chips">${DRINKS.map(d => `<button class="chip-btn ${d.id === drinkKind ? 'on' : ''}" data-action="drink-kind" data-id="${d.id}">${d.icon} ${d.name}</button>`).join('')}</div>
-    <div class="row">
-      ${[[250, 'glass'], [330, 'can'], [500, 'bottle']].map(([ml, l]) => `<button class="btn ${ml === 250 ? 'primary' : ''}" data-action="drink-add" data-id="${ml}">+ ${ml} ml <span class="small" style="opacity:.75">${l}</span></button>`).join('')}
-      <button class="btn ghost" data-action="drink-custom">Other…</button>
-    </div>
-    ${sel.per.kcal > 0 ? `<p class="small muted" style="margin:0">${sel.icon} ${esc(sel.name)}: ${sel.per.kcal} kcal per 100 ml${sel.hydrates ? '' : '. Alcohol doesn’t count toward your water goal'}. Calories are added to your food diary under Drinks.</p>` : ''}
-    ${entries.length ? `<div class="drink-log">${[...entries].reverse().map(e => {
-      const d = DRINKS.find(x => x.id === e.kind) || DRINKS[0];
-      return `<span class="drink-pill ${e.hydrates === false ? 'muted' : ''}">${d.icon} ${d.id === 'water' ? '' : esc(d.name) + ' '}${e.ml} ml${e.t ? ` <span class="muted">${e.t}</span>` : ''}<button class="icon-btn" title="Remove" data-action="drink-del" data-id="${e.id}">✕</button></span>`;
-    }).join('')}</div>` : ''}
-  </div>`;
-}
 
 /* ---------- Targets ---------- */
 const ACTIVITY = [
@@ -162,10 +141,7 @@ function calcTargets(p) {
   let kcal = tdee + rate * KCAL_PER_KG / 7; // 1 kg of body weight ≈ 7 700 kcal
   if (rate < 0) kcal = Math.max(floor, kcal);
   kcal = Math.round(kcal / 10) * 10;
-  const protein = Math.round(p.weight * (rate <= -0.75 ? 2.2 : rate < 0 ? 2.0 : 1.8)); // more protein keeps muscle in a big deficit
-  const fat = Math.round(kcal * 0.27 / 9);
-  const carbs = Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4));
-  return { kcal, protein, carbs, fat, tdee: Math.round(tdee), rate, realRate: Math.round((kcal - tdee) * 7 / KCAL_PER_KG * 100) / 100 };
+  return { kcal, ...dietMacros(currentDiet(), kcal, p.weight, p.goal), tdee: Math.round(tdee), rate, realRate: Math.round((kcal - tdee) * 7 / KCAL_PER_KG * 100) / 100 };
 }
 const KCAL_PER_KG = 7700;
 // kg per week: below 0 = lose, above 0 = gain. Older profiles only have goal: lose / keep / gain.
@@ -402,29 +378,23 @@ function parseMealJson(raw) {
   if (d.items.length && !items.length) return null;
   return { items, note: typeof d.note === 'string' ? d.note : '' };
 }
-async function estimateMeal(text, onStatus = null) {
+// Text → foods with numbers. With web on it may look things up first; if that answer isn't usable, a second call turns it into numbers.
+async function askMeal({ system, text, web = false, onStatus = null }) {
   let found = '';
-  if (typeof webOn === 'function' && webOn()) {
-    const msg = await callClaude({
-      system: ESTIMATE_PROMPT + ESTIMATE_WEB,
-      messages: [{ role: 'user', content: text + aiPersonalContext() }],
-      onText: () => {}, effort: 'medium', web: true, onStatus,
-    });
-    if (msg.stop_reason === 'refusal') throw new Error('The AI declined to estimate this.');
-    const raw = textOf(msg.content), data = parseMealJson(raw), sources = sourcesOf(msg.content);
-    if (data) return { ...mealFromAi(data), sources };
+  const declined = msg => { if (msg.stop_reason === 'refusal') throw new Error('The AI declined to estimate this.'); return msg; };
+  if (web) {
+    const msg = declined(await callClaude({ system: system + ESTIMATE_WEB, messages: [{ role: 'user', content: text }], onText: () => {}, effort: 'medium', web: true, onStatus }));
+    const raw = textOf(msg.content), data = parseMealJson(raw);
+    if (data) return { ...mealFromAi(data), sources: sourcesOf(msg.content) };
     found = raw.replace(/```[\s\S]*?```/g, '').trim().slice(0, 4000); // the answer wasn't usable JSON: pass on what it found
   }
-  const msg = await callClaude({
-    system: ESTIMATE_PROMPT,
-    messages: [{ role: 'user', content: text + aiPersonalContext() + (found ? `\n\nWhat was found on the web about these foods (use these values if they fit):\n${found}` : '') }],
-    onText: () => {},
-    effort: 'medium',
-    format: { type: 'json_schema', schema: MEAL_SCHEMA },
-  });
-  if (msg.stop_reason === 'refusal') throw new Error('The AI declined to estimate this.');
+  const msg = declined(await callClaude({
+    system, onText: () => {}, effort: 'medium', format: { type: 'json_schema', schema: MEAL_SCHEMA },
+    messages: [{ role: 'user', content: text + (found ? `\n\nWhat was found on the web about these foods (use these values if they fit):\n${found}` : '') }],
+  }));
   return mealFromAi(JSON.parse(textOf(msg.content)));
 }
+const estimateMeal = (text, onStatus = null) => askMeal({ system: ESTIMATE_PROMPT, text: text + aiPersonalContext(), web: webOn(), onStatus });
 
 /* ---------- Logging ---------- */
 function upsertFood(food) {
@@ -871,7 +841,8 @@ function tabBody() {
   if (c.tab === 'ai') {
     if (!getKey()) return noKey;
     return `<textarea id="fa-ai" rows="3" placeholder="e.g. svíčková se 4 knedlíky a malé pivo, or: 2 eggs, toast with butter, coffee with milk">${esc(c.aiText)}</textarea>
-      <div><button type="button" class="btn primary" data-fa="estimate" ${c.busy ? 'disabled' : ''}>${c.busy ? 'Estimating…' : '✦ Estimate'}</button></div>
+      <div><button type="button" class="btn primary" data-fa="estimate" ${c.busy ? 'disabled' : ''}>${c.busy ? 'Estimating…' : '✦ Estimate'}</button>
+        <button type="button" class="btn no-tr" data-action="voice-fill" ${c.busy ? 'disabled' : ''}>${icon('mic')} ${L2('Say it', 'Řekni')}</button></div>
       ${c.busy ? skeletonRows(3) : err + aiItemsHtml()}`;
   }
   if (c.tab === 'photo') {
@@ -1157,126 +1128,12 @@ function addDialogSubmit(e) {
 
 /* ---------- Food page ---------- */
 let foodDate = dkey();
-function progressRow(label, val, target, unit) {
-  const p = target ? val / target : 0;
-  const over = target && val > target * 1.05;
-  return `<div class="macro">
-    <div class="row small"><span>${label}</span><span class="spacer"></span><span class="num"><b>${unit === 'kcal' ? fmtKcal(val) : r1(val)}</b>${target ? ` / ${unit === 'kcal' ? fmtKcal(target) : target} ${unit}` : ` ${unit}`}</span></div>
-    <div class="bar"><i style="width:${Math.min(100, p * 100)}%;${over ? 'background:var(--warn)' : ''}"></i></div>
-  </div>`;
-}
 // The lower part of the Food page: vitamins and minerals, the last 7 days and weight (folded on phones).
-function foodExtras(k) {
-  const n = nut(), t = dayTargets(k), today = dkey();
-  const days7 = Array.from({ length: 7 }, (_, i) => dkey(addDays(parseKey(k), i - 6)));
-  const wk = Object.keys(n.weight).sort(), wk60 = wk.filter(d => d >= dkey(addDays(new Date(), -90))), wToday = n.weight[k];
-  return `
-      ${microCard(k)}
-      <details class="card fold" ${isWide() ? 'open' : ''}>
-        <summary><h2>Last 7 days</h2><span class="small muted">kcal${t ? ` · target ${fmtKcal(t.kcal)}` : ''}</span><span class="spacer"></span>${icon('right', 'chev')}</summary><div class="fold-body">
-        ${columnChart(days7.map(d => { const v = dayTotals(d).kcal; return { name: parseKey(d).toLocaleDateString(undefined, { weekday: 'narrow' }), value: v || null, label: true, title: `${fmtDate(d, { weekday: 'short', month: 'short', day: 'numeric' })}: ${fmtKcal(v)} kcal` }; }),
-          { max: Math.max(t?.kcal * 1.25 || 0, ...days7.map(d => dayTotals(d).kcal), 1000), fmt: v => fmtKcal(v) })}
-        ${(() => {
-          const logged = days7.filter(d => dayTotals(d).kcal > 0);
-          if (!logged.length) return '';
-          const a = avg(logged.map(d => dayTotals(d).kcal)), ap = avg(logged.map(d => dayTotals(d).protein));
-          return `<p class="small muted" style="margin:8px 0 0">Average on ${logged.length} logged day${logged.length > 1 ? 's' : ''}: <b>${fmtKcal(a)} kcal</b>, ${Math.round(ap)} g protein.</p>`;
-        })()}
-      </div></details>
-
-      <details class="card fold" ${isWide() ? 'open' : ''}>
-        <summary><h2>Weight</h2>${wk.length >= 2 ? (() => { const d = n.weight[wk.at(-1)] - n.weight[wk[0]]; return `<span class="small ${d <= 0 ? 'up' : 'muted'}">${d > 0 ? '+' : ''}${r1(d)} kg since ${fmtDate(wk[0])}</span>`; })() : `<span class="small muted">${wToday != null ? wToday + ' kg' : ''}</span>`}<span class="spacer"></span>${icon('right', 'chev')}</summary><div class="fold-body">
-        <form id="weight-form" class="row" style="flex-wrap:nowrap">
-          <input name="kg" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 82.4" value="${wToday ?? ''}" style="width:110px">
-          <button class="btn" type="submit">${wToday != null ? 'Update' : 'Log'} ${k === today ? 'today' : fmtDate(k)}</button>
-        </form>
-        <div style="margin-top:12px">${wk60.length >= 2 ? (() => {
-          const vals = wk60.map(d => n.weight[d]);
-          const lo = Math.floor(Math.min(...vals) - 1), hi = Math.ceil(Math.max(...vals) + 1);
-          return lineChart([{ name: 'Weight', color: 'var(--accent)', values: vals }], wk60.map(d => fmtDate(d)), { min: lo, max: hi, ticks: 4 });
-        })() : '<p class="small muted" style="margin:0">Log your weight a few times a week (same time of day) to see the trend.</p>'}</div>
-        ${weightHistoryHtml(6)}
-        <a href="#photos" class="small" style="display:inline-block;margin-top:10px">📸 Progress photos →</a>
-      </div></details>`;
-}
-views.food = () => {
-  const n = nut(), t = dayTargets(foodDate), k = foodDate, today = dkey();
-  const tot = dayTotals(k), entries = dayEntries(k);
-  const left = t ? t.kcal - tot.kcal : null;
-  const yest = dkey(addDays(parseKey(k), -1));
-  const days7 = Array.from({ length: 7 }, (_, i) => dkey(addDays(parseKey(k), i - 6)));
-  const wk = Object.keys(n.weight).sort();
-  const wk60 = wk.filter(d => d >= dkey(addDays(new Date(), -90)));
-  const wToday = n.weight[k];
-
-  return `
-  <div class="page-head">
-    <div><h1>Food</h1><p>Track calories and macros, and see how food connects to the rest of your life.</p></div>
-    <div class="row">
-      ${dayNavLabel(k)}
-    </div>
-  </div>
-  ${weekStrip('food')}
-  ${macroCard(k)}
-  <button class="add-food-big no-tr" data-action="food-add">${icon('plus')} ${L2('Add food', 'Přidat jídlo')}</button>
-
-  <div style="margin-top:16px">${waterCard(k)}</div>
-
-  <div class="grid cols-2" style="margin-top:16px;align-items:start">
-    <div class="stack">
-      ${!entries.length ? `<div class="card">${emptyState({ emoji: '🍽️', title: 'Nothing logged yet', text: "Tap to add food. It's sorted into breakfast, lunch, dinner or snacks by the time you ate.", action: 'food-add', label: 'Add food' })}</div>` : ''}
-      ${MEALS.map(([id, label, icn]) => {
-        // entries in time order; older entries without a time go first
-        const es = entries.filter(e => e.meal === id).sort((a, b) => (a.t || '').localeCompare(b.t || ''));
-        if (!es.length) return id === 'drinks' || !entries.length ? '' : `<button class="card meal-empty" data-action="food-add-meal" data-id="${id}"><b>${icn} ${label}</b><span class="spacer"></span><span class="me-add no-tr">${icon('plus')} ${L2('Add', 'Přidat')}</span></button>`;
-        const mt = es.reduce((s, e) => s + e.kcal, 0);
-        // Macro stripe: how this meal's calories split into protein / carbs / fat, and its share of the day.
-        const mp = es.reduce((s, e) => s + (e.protein || 0), 0), mc = es.reduce((s, e) => s + (e.carbs || 0), 0), mf = es.reduce((s, e) => s + (e.fat || 0), 0);
-        const pk = mp * 4, ck = mc * 4, fk = mf * 9, share = tot.kcal ? Math.round(mt / tot.kcal * 100) : 0;
-        const stripe = pk + ck + fk > 0 ? `<div class="meal-mac">
-            <div class="mm-bar" aria-hidden="true"><span class="mm-p" style="flex:${pk.toFixed(1)}"></span><span class="mm-c" style="flex:${ck.toFixed(1)}"></span><span class="mm-f" style="flex:${fk.toFixed(1)}"></span></div>
-            <div class="mm-legend small muted num"><span><i class="mm-dot p"></i>P ${r1(mp)} g</span><span><i class="mm-dot c"></i>C ${r1(mc)} g</span><span><i class="mm-dot f"></i>F ${r1(mf)} g</span><span class="mm-share">${share}% of day</span></div>
-          </div>` : '';
-        return `<div class="card">
-          <div class="card-head"><h2>${icn} ${label}</h2>
-            <div class="row"><span class="small muted num">${fmtKcal(mt)} kcal</span>
-              <button class="icon-btn" title="Save as a meal for quick re-use" data-action="food-save-meal" data-id="${id}">☆</button>
-              ${id !== 'drinks' ? `<button class="icon-btn meal-plus" aria-label="Add" data-action="food-add-meal" data-id="${id}">${icon('plus')}</button>` : ''}</div></div>
-          ${stripe}
-          ${es.map(e => `<button class="entry-row" data-action="food-edit" data-id="${e.id}" title="Tap to change or remove">
-              ${e.t ? `<span class="er-time num">${esc(e.t)}</span>` : ''}
-              <span class="er-main"><span>${esc(e.name)}</span><span class="small muted num">${r1(e.grams)} ${e.waterId ? 'ml' : 'g'} · P ${r1(e.protein)} · C ${r1(e.carbs)} · F ${r1(e.fat)}</span></span>
-              <span class="num er-kcal">${fmtKcal(e.kcal)}</span>
-            </button>`).join('')}
-        </div>`;
-      }).join('')}
-      ${!entries.length && dayEntries(yest).length ? `<button class="btn" data-action="food-copy" data-date="${yest}">⧉ Copy everything from ${fmtDate(yest, { weekday: 'long' })}</button>` : ''}
-    </div>
-
-    <div class="stack">
-      ${foodExtras(k)}
-    </div>
-  </div>`;
-};
-views.food.after = () => {
-  $('#weight-form')?.addEventListener('submit', e => {
-    e.preventDefault();
-    const v = num(new FormData(e.target).get('kg'));
-    if (!v || v < 20 || v > 400) { toast('Enter your weight in kg, e.g. 82.4'); return; }
-    nut().weight[foodDate] = r1(v);
-    commit(); toast('Weight saved ✓');
-  });
-};
-
 Object.assign(actions, {
-  'food-day': d => { foodDate = d.date > dkey() ? dkey() : d.date; render(); },
   'food-add': () => openAddSheet(foodDate),
   'food-add-meal': d => openAddSheet(foodDate, d.id),
   'food-scan': () => { openAddFood(foodDate); startScan(); },
-  'food-photo': () => startPhotoAdd(foodDate),
-  'food-label': () => startPhotoAdd(foodDate, 'label'),
   'food-targets': (d, el, e) => { e.preventDefault(); targetsForm(); },
-  'food-targets-manual': () => targetsManual(),
   'food-del': d => {
     const n = nut();
     n.log[foodDate] = n.log[foodDate].filter(x => x.id !== d.id);
@@ -1287,7 +1144,8 @@ Object.assign(actions, {
   'drink-add': d => {
     const drink = DRINKS.find(x => x.id === drinkKind) || DRINKS[0];
     waterWithCelebration(drink.id, +d.id, foodDate);
-    toast(`${drink.icon} +${d.id} ml ${tr(drink.name).toLowerCase()} · ${fmtL(waterTotal(foodDate))} ${tr('today')}`);
+    const k = foodDate, id = waterEntries(k).at(-1)?.id;
+    toastUndo(`+${d.id} ml ${tr(drink.name).toLowerCase()}, ${L2('now', 'teď')} ${dwL(waterTotal(k))} l`, () => { removeDrink(k, id); commit(); });
   },
   'drink-custom': () => {
     const drink = DRINKS.find(x => x.id === drinkKind) || DRINKS[0];
@@ -1301,7 +1159,6 @@ Object.assign(actions, {
       },
     });
   },
-  'drink-del': d => { removeDrink(foodDate, d.id); commit(); },
   'water-goal': () => {
     openForm({
       title: 'Daily water goal',
@@ -1315,7 +1172,6 @@ Object.assign(actions, {
     $('#modal form').insertAdjacentHTML('beforeend', `<p class="small muted" style="margin:0">A common guide is about 35 ml per kg of body weight${latestWeight() ? ` (≈ ${fmtL(defaultWaterGoal())} for you)` : ''}, more when it’s hot or you exercise.</p>`);
     $('#modal form').appendChild($('#modal .form-actions'));
   },
-  'dash-water': () => { addDrink('water', 250, dkey()); commit(); toast(`💧 +250 ml · ${fmtL(waterTotal(dkey()))} today`); },
   'food-edit': d => {
     const e = dayEntries(foodDate).find(x => x.id === d.id);
     openForm({
@@ -1375,16 +1231,6 @@ Object.assign(actions, {
 });
 
 /* ---------- Dashboard card ---------- */
-function foodDashCard() {
-  const n = nut(), t = n.targets, k = dkey(), tot = dayTotals(k);
-  const water = `<div class="row" style="flex-wrap:nowrap;margin-top:12px">
-      <div style="flex:1;min-width:0">${progressRow('💧 Water', waterTotal(k), waterGoal(), 'ml')}</div>
-      <button class="btn sm" data-action="dash-water" title="Add a glass of water">+250 ml</button></div>`;
-  if (!t && !Object.keys(n.log).length) return `<div class="card"><div class="card-head"><h2>Food & drinks today</h2><a href="#food" class="small">Open</a></div>
-    <div class="empty" style="padding:8px 12px">Track calories and macros.<br><button type="button" class="btn sm" data-action="food-targets" style="margin-top:8px">🎯 Set your daily targets</button></div>${water}</div>`;
-  return `<div class="card"><div class="card-head"><h2>Food & drinks today</h2><a href="#food" class="small">Log food</a></div>
-    <div class="macros">${progressRow('Calories', tot.kcal, t?.kcal, 'kcal')}${MACROS.map(([id, l]) => progressRow(l, tot[id], t?.[id], 'g')).join('')}</div>${water}</div>`;
-}
 
 /* ---------- Insights & coach hooks ---------- */
 function nutritionFindings(days, add) {

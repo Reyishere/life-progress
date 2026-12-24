@@ -31,9 +31,20 @@ function dayBurn(k) {
 // The day's targets. Without a week plan it's the fixed daily target. With one, the week's average moves with how much
 // training this week has compared with the usual week, and each day gets more or less depending on its own training
 // (softened to 60 %, so rest days don't drop too low). Protein and fat stay; carbs take the difference.
+// The result is kept until the next save: pages ask for it hundreds of times (once per food for its grade).
+const dtCache = { v: -1, s: null, m: new Map() };
 function dayTargets(k) {
+  if (dtCache.v !== stateVersion || dtCache.s !== state) { dtCache.v = stateVersion; dtCache.s = state; dtCache.m.clear(); }
+  if (!dtCache.m.has(k)) dtCache.m.set(k, dayTargetsFresh(k));
+  return dtCache.m.get(k);
+}
+function dayTargetsFresh(k) {
   const t = nut().targets;
   if (!t) return t;
+  if (modeNow(k) === 'sick') { // sick: eat what you burn, no deficit
+    const kcal = Math.round((t.tdee || t.kcal) / 10) * 10;
+    return { ...t, kcal, carbs: Math.max(40, Math.round(t.carbs + (kcal - t.kcal) / 4)), base: t.kcal, burn: 0, sick: true };
+  }
   const usual = usualWeek(), days = weekDays(weekKeyOf(k)), i = planDayIdx(k);
   const planned = d => planSessions(d).reduce((s, x, j) => s + (isSkipped(d, j) ? 0 : planKcal(x)), 0);
   const extra = d => cardioOn(d).filter(c => !c.plan).reduce((s, c) => s + (c.kcal || 0), 0);
@@ -105,11 +116,11 @@ function dayCard(wk, i) {
   const tg = dayTargets(d);
   return `<div class="wd-card ${d === today ? 'is-today' : ''}" data-i="${i}">
     <div class="row" style="flex-wrap:nowrap"><b class="wd-name">${wdLong(i)}</b><span class="small muted num">${parseKey(d).getDate()}.${parseKey(d).getMonth() + 1}.</span><span class="spacer"></span>${tot ? `<span class="small muted num">${dn}/${tot}</span>` : ''}</div>
-    ${tg ? `<div class="wd-kcal num">🔥 ${fmtKcal(tg.kcal)} kcal${tg.burn ? ` <small>· ${L2('training day', 'tréninkový den')}</small>` : ` <small>· ${L2('rest day', 'volno')}</small>`}</div>` : ''}
+    ${tg ? `<div class="wd-kcal num">${fmtKcal(tg.kcal)} kcal${tg.burn ? ` <small>· ${L2('training day', 'tréninkový den')}</small>` : ` <small>· ${L2('rest day', 'volno')}</small>`}</div>` : ''}
     ${ss.map((s, j) => {
       const sk = isSkipped(d, j), done = planDone(d, j);
       return `<div class="wd-tr ${sk ? 'skip' : ''} ${done ? 'done' : ''}">
-        <span>${WK_ACTS[s.a][0]} ${esc(s.a === 'other' && s.name ? s.name : L2(WK_ACTS[s.a][6], WK_ACTS[s.a][7]))} · ${s.min} min</span><span class="spacer"></span>
+        ${icBubble(PLAN_ICON[s.a] || 'activity', WK_ACTS[s.a][1], 'sm')}<span class="wd-n">${esc(s.a === 'other' && s.name ? s.name : L2(WK_ACTS[s.a][6], WK_ACTS[s.a][7]))}, ${s.min} min</span>
         ${sk ? `<button class="chip-btn" data-action="wk-skip" data-date="${d}" data-i="${j}">${L2('Undo', 'Vrátit')}</button>`
           : `${!done ? `<button class="wd-skip" data-action="wk-skip" data-date="${d}" data-i="${j}">${L2('Skip', 'Vynechat')}</button>` : ''}<button class="wt-chk tr" data-action="plan-done" data-date="${d}" data-i="${j}" aria-label="${L2('Done', 'Hotovo')}">${done ? icon('check') : ''}</button>`}
       </div>`;
@@ -119,53 +130,6 @@ function dayCard(wk, i) {
     <button class="wd-add" data-action="wk-task-add" data-wk="${wk}" data-day="${i}">${icon('plus')} ${L2('Add to ' + WKD[i][2], 'Přidat na ' + WKD[i][3].toLowerCase())}</button>
   </div>`;
 }
-views.week = () => {
-  const wk = weekView || weekStart(), W = weekData(wk), cur = weekStart(), today = dkey();
-  const c = weekCounts(wk), any = W.tasks.filter(t => t.day == null);
-  const label = wk === cur ? L2('This week', 'Tento týden') : wk === nextWeekKey(cur) ? L2('Next week', 'Příští týden') : wk < cur ? L2('Past week', 'Minulý týden') : L2('Later', 'Později');
-  const strip = weekDays(wk).map((d, i) => {
-    const tr = planSessions(d).filter((_, j) => !isSkipped(d, j)).length, tk = W.tasks.filter(t => t.day === i).length;
-    return `<button class="wds-d ${d === today ? 'on' : ''}" data-action="wk-goto" data-i="${i}"><span>${wdShort(i)}</span><span class="wds-dots">${'<i class="o"></i>'.repeat(Math.min(tr, 3))}${'<i></i>'.repeat(Math.min(tk, 3))}</span></button>`;
-  }).join('');
-  return `<div class="no-tr">
-  <div class="page-head"><div><h1>${label}</h1></div>
-    <div class="row" style="flex-wrap:nowrap;gap:4px"><button class="icon-btn" data-action="wk-week" data-dir="-1" aria-label="${L2('Previous week', 'Předchozí týden')}">${icon('left')}</button>
-    <span class="small muted num">${weekRange(wk)}</span>
-    <button class="icon-btn" data-action="wk-week" data-dir="1" aria-label="${L2('Next week', 'Další týden')}">${icon('right')}</button></div></div>
-  ${c.all ? `<div class="wk-prog"><span class="mc-bar"><i style="width:${(c.done / c.all * 100).toFixed(0)}%"></i></span><span class="small muted num">${c.done} ${L2('of', 'z')} ${c.all} ${L2('done', 'hotovo')}</span></div>` : ''}
-  <div class="wds">${strip}</div>
-  <div class="wd-track" id="wd-track">${weekDays(wk).map((_, i) => dayCard(wk, i)).join('')}</div>
-
-  <div class="card wk-any">
-    <div class="card-head"><h2>${L2('Any day', 'Kdykoli v týdnu')}</h2><button class="chip-btn" data-action="wk-task-add" data-wk="${wk}" data-day="">${icon('plus')} ${L2('Add', 'Přidat')}</button></div>
-    ${any.length ? any.map(t => taskRow(t, wk)).join('') : `<p class="small muted" style="margin:0">${L2('Things to do this week without a set day.', 'Věci na tento týden bez pevného dne.')}</p>`}
-  </div>
-
-  <div class="card wk-goals">
-    <div class="card-head"><h2>${L2('Goals', 'Cíle')}</h2><button class="chip-btn" data-action="wk-plan" data-wk="${wk}" data-step="0">${icon('edit')} ${L2('Edit', 'Upravit')}</button></div>
-    ${W.goals.length ? W.goals.map((g, i) => {
-      const p = goalProgress(g, wk);
-      return `<div class="wg-row ${p.done ? 'done' : ''}">
-        ${g.kind ? `<span class="wg-n">${p.done ? icon('check') : i + 1}</span>` : `<button class="wg-n" data-action="wk-goal-tick" data-wk="${wk}" data-i="${i}" aria-label="${L2('Done', 'Hotovo')}">${p.done ? icon('check') : i + 1}</button>`}
-        <span class="wg-t">${esc(g.text)}</span>
-        ${g.kind ? `<span class="wg-p">${p.txt ? `<small class="num">${p.txt}</small>` : ''}<span class="mc-bar"><i style="width:${(p.p * 100).toFixed(0)}%"></i></span></span>` : ''}
-      </div>`;
-    }).join('') : `<p class="small muted" style="margin:0 0 8px">${L2('Up to 3 goals for the week.', 'Až 3 cíle na týden.')}</p><button class="btn sm" data-action="wk-plan" data-wk="${wk}" data-step="0">${icon('plus')} ${L2('Add goals', 'Přidat cíle')}</button>`}
-  </div>
-
-  ${!W.planned && wk >= cur ? `<button class="btn wk-next" data-action="wk-plan" data-wk="${wk}" data-step="0">📋 ${L2('Plan this week', 'Naplánovat tento týden')}</button>` : ''}
-  ${wk <= cur ? `<button class="btn wk-next" data-action="wk-plan" data-wk="${nextWeekKey(cur)}" data-step="0">📋 ${weekData(nextWeekKey(cur)).planned ? L2('Change next week', 'Upravit příští týden') : L2('Plan next week', 'Naplánovat příští týden')}</button>` : ''}
-  </div>`;
-};
-views.week.after = () => {
-  const tr = $('#wd-track');
-  if (!tr) return;
-  const wk = weekView || weekStart();
-  const i = weekScrollTo ?? (wk === weekStart() ? planDayIdx(dkey()) : 0);
-  weekScrollTo = null;
-  const card = tr.children[i];
-  if (card) tr.scrollLeft = card.offsetLeft - tr.offsetLeft - 4;
-};
 // Keep the day card you were looking at when the page redraws after a tap.
 const wdCurrent = () => { const tr = $('#wd-track'); if (!tr) return null; return Math.round(tr.scrollLeft / Math.max(1, tr.children[0]?.offsetWidth + 10 || 1)); };
 
@@ -267,32 +231,16 @@ document.addEventListener('keydown', e => {
 });
 
 /* ---------- Today: this week's card / Sunday prompt ---------- */
-function weekTodayCard(k) {
-  const wk = weekKeyOf(k), W = weekData(wk), now = new Date(), nw = nextWeekKey();
-  const sundayPrompt = k === dkey() && now.getDay() === 0 && now.getHours() >= 18 && !weekData(nw).planned;
-  const mondayPrompt = k === dkey() && now.getDay() === 1 && !W.planned && !W.goals.length && !W.tasks.length;
-  if (sundayPrompt || mondayPrompt) return `<div class="card wk-prompt no-tr"><span class="wkp-ic">📋</span><span class="wkp-t"><b>${sundayPrompt ? L2('Plan next week', 'Naplánuj příští týden') : L2('Plan this week', 'Naplánuj tento týden')}</b><span class="small muted">${L2('Goals, tasks and training · 2 minutes', 'Cíle, úkoly a trénink · 2 minuty')}</span></span>
-    <button class="btn sm primary" data-action="wk-plan" data-wk="${sundayPrompt ? nw : wk}" data-step="0">${L2('Start', 'Začít')}</button></div>`;
-  const i = planDayIdx(k), tasks = W.tasks.filter(t => t.day === i), any = W.tasks.filter(t => t.day == null && !t.done);
-  const gp = W.goals.map(g => goalProgress(g, wk)), gd = gp.filter(p => p.done).length;
-  return `<div class="card wk-today no-tr">
-    <div class="card-head"><h2>${L2('This week', 'Tento týden')}</h2><a href="#week" class="small">${L2('Open', 'Otevřít')}</a></div>
-    ${tasks.map(t => taskRow(t, wk)).join('')}
-    <a href="#week" class="wkt-sum">${W.goals.length ? `<span>🎯 ${gd}/${W.goals.length} ${L2('goals', 'cílů')}</span>` : `<span>🎯 ${L2('Add goals', 'Přidat cíle')}</span>`}<span>📝 ${any.length} ${L2('any day', 'kdykoli')}</span>${icon('right', 'chev')}</a>
-  </div>`;
-}
-
 /* ---------- Actions ---------- */
 Object.assign(actions, {
   'wk-week': d => { weekView = dkey(addDays(parseKey(weekView || weekStart()), 7 * +d.dir)); if (weekView === weekStart()) weekView = null; render(); },
-  'wk-goto': d => { const tr = $('#wd-track'), c = tr?.children[+d.i]; if (c) tr.scrollTo({ left: c.offsetLeft - tr.offsetLeft - 4, behavior: 'smooth' }); },
   'wk-task-add': d => taskForm(d.wk, d.day === '' ? null : +d.day),
   'wk-task-edit': d => taskForm(d.wk, null, weekData(d.wk).tasks.find(t => t.id === d.id)),
   'wk-task-tick': d => {
     const t = weekData(d.wk).tasks.find(x => x.id === d.id);
     if (!t) return;
     t.done = !t.done;
-    if (t.done) navigator.vibrate?.(20);
+    if (t.done) { t.at = dkey(); navigator.vibrate?.(20); } else delete t.at;
     weekScrollTo = route() === 'week' ? wdCurrent() : null;
     commit();
   },
@@ -405,8 +353,3 @@ if (LN()) {
 }
 // Opening the week page or planning asks for the notification permission once.
 window.addEventListener('hashchange', () => { if (['week', 'plan'].includes(route()) && !state.meta?.askedRemind && LN()) { state.meta.askedRemind = true; commit(); scheduleWeekReminders(true); } });
-// Settings: show whether the Sunday reminder is on.
-{
-  const prevAfter = views.settings.after;
-  views.settings.after = () => { prevAfter?.(); weekRemindStatus().then(s => { const el = $('#week-remind-status'); if (el) el.textContent = s; }); };
-}

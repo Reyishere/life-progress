@@ -11,7 +11,6 @@ const LANG = getLang();
 // Dates are always day/month/year and times 24-hour, whatever the phone's own settings:
 // Czech uses cs-CZ ("30. 11. 2026"), English uses en-GB ("30 Nov 2026"), never US month-first or AM/PM.
 const DATE_LOCALE = LANG === 'cs' ? 'cs-CZ' : 'en-GB';
-const appLocale = () => DATE_LOCALE;
 document.documentElement.lang = LANG;
 
 // Czech plural: 1 den · 2–4 dny · 5+ dní

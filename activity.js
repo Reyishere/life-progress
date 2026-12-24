@@ -75,7 +75,7 @@ function stepsForm(date) {
       if (n < 0 || n > 150000) return 'Enter a number of steps';
       if (v.date !== date) delete act().steps[date]; // moved to another day
       if (n) act().steps[v.date] = n; else delete act().steps[v.date];
-      commit(); toast(`👟 ${n.toLocaleString()} steps`);
+      commit(); toast(`👟 ${fmtKcal(n)} steps`);
     },
   });
 }
@@ -140,72 +140,9 @@ function activityGoalsForm() {
 
 /* ---------- Page ---------- */
 let activityDate = dkey();
-views.activity = () => {
-  const k = activityDate, today = dkey();
-  const s = act().sleep[k], h = sleepHours(k), steps = stepsOn(k), cs = cardioOn(k);
-  const days14 = lastNDays(14);
-  const sleepVals = days14.map(sleepHours), stepVals = days14.map(d => stepsOn(d) || null);
-  const last7 = lastNDays(7);
-  const avgSleep = avg(last7.map(sleepHours).filter(v => v != null));
-  const avgSteps = avg(last7.map(stepsOn).filter(Boolean));
-  const weekMin = last7.reduce((t, d) => t + cardioMin(d), 0), weekKm = last7.reduce((t, d) => t + cardioOn(d).reduce((x, c) => x + (c.km || 0), 0), 0);
-  const label = d => parseKey(d).toLocaleDateString(undefined, { weekday: 'narrow' });
-
-  return `
-  <div class="page-head">
-    <div><h1>Sleep & activity</h1><p>Sleep, steps and cardio, and how they affect the rest of your life.</p></div>
-    <div class="row">${dayNavLabel(k)}</div>
-  </div>
-  ${weekStrip('activity')}
-
-  <div class="grid cols-2" style="align-items:start">
-    <div class="card stack">
-      <div class="card-head" style="margin:0"><h2>😴 Sleep</h2><button class="btn sm ${s ? '' : 'primary'}" data-action="act-sleep">${s ? 'Edit' : 'Log sleep'}</button></div>
-      ${s ? `<div class="big-stat"><b>${fmtHM(h)}</b> <span class="muted small">${s.bed} → ${s.wake} · ${SLEEP_Q[(s.q || 3) - 1]}</span></div>
-        <div class="bar"><i style="width:${Math.min(100, h / sleepGoal() * 100)}%;${h < sleepGoal() - 1 ? 'background:var(--warn)' : ''}"></i></div>`
-        : '<p class="muted small" style="margin:0">No sleep logged for this night.</p>'}
-      ${sleepVals.some(v => v != null) ? columnChart(days14.map((d, i) => ({ name: label(d), value: sleepVals[i] != null ? r1(sleepVals[i]) : null, label: true, title: `${fmtDate(d)}: ${fmtHM(sleepVals[i])}` })), { max: Math.max(10, ...sleepVals.filter(Boolean)), fmt: v => r1(v) }) : ''}
-      <p class="small muted" style="margin:0">7-day average: <b>${fmtHM(avgSleep)}</b> · goal ${sleepGoal()} h</p>
-    </div>
-
-    <div class="card stack">
-      <div class="card-head" style="margin:0"><h2>👟 Steps</h2><button class="btn sm ${steps ? '' : 'primary'}" data-action="act-steps">${steps ? 'Edit' : 'Log steps'}</button></div>
-      <div class="big-stat"><b>${steps ? steps.toLocaleString() : '–'}</b> <span class="muted small">/ ${stepsGoal().toLocaleString()}</span></div>
-      <div class="bar"><i style="width:${Math.min(100, steps / stepsGoal() * 100)}%"></i></div>
-      ${NATIVE && !hcState().on ? `<button type="button" class="chip-btn no-tr" data-action="health-open" style="align-self:flex-start">❤ ${L2('Fill in automatically from Samsung Health', 'Doplňovat automaticky ze Samsung Health')}</button>`
-        : NATIVE && hcState().last ? `<p class="small muted no-tr hc-line" style="margin:0">❤ Samsung Health · ${L2('synced', 'načteno')} ${hcTime(new Date(hcState().last))} <button type="button" class="chip-btn" data-action="health-sync">↻ ${L2('Sync', 'Načíst')}</button> <button type="button" class="chip-btn" data-action="health-open">${L2('Details', 'Podrobnosti')}</button></p>` : ''}
-      ${stepVals.some(Boolean) ? columnChart(days14.map((d, i) => ({ name: label(d), value: stepVals[i], label: false, title: `${fmtDate(d)}: ${(stepVals[i] || 0).toLocaleString()} steps` })), { max: Math.max(stepsGoal() * 1.25, ...stepVals.filter(Boolean)), fmt: v => Math.round(v / 1000) + 'k' }) : ''}
-      <p class="small muted" style="margin:0">7-day average: <b>${avgSteps ? Math.round(avgSteps).toLocaleString() : '–'}</b></p>
-    </div>
-
-    <div class="card stack">
-      <div class="card-head" style="margin:0"><h2>🏃 Cardio</h2><button class="btn sm primary" data-action="act-cardio">${icon('plus')} Add</button></div>
-      ${cs.length ? cs.map(c => { const t = CARDIO.find(x => x.id === c.type) || CARDIO.at(-1); return `<button class="entry-row" data-action="act-cardio-edit" data-id="${c.id}">
-          <span class="er-main"><span>${t.icon} ${t.name}</span><span class="small muted">${c.min} min${c.km ? ` · ${c.km} km · ${fmtPace(c)}` : ''}</span></span><span class="num er-kcal">~${c.kcal} kcal</span></button>`; }).join('')
-        : '<p class="muted small" style="margin:0">No cardio logged for this day.</p>'}
-      <p class="small muted" style="margin:0">Last 7 days: <b>${weekMin} min</b>${weekKm ? ` · ${r1(weekKm)} km` : ''} · recommended ≥ 150 min/week</p>
-      <div class="bar"><i style="width:${Math.min(100, weekMin / 150 * 100)}%"></i></div>
-    </div>
-
-    <div class="card stack">
-      <h2>Goals</h2>
-      <p class="small" style="margin:0">Sleep <b>${sleepGoal()} h</b> per night · <b>${stepsGoal().toLocaleString()}</b> steps per day</p>
-      <div><button class="btn sm" data-action="act-goals">Change goals</button></div>
-      <p class="small muted" style="margin:0">Burned calories are estimates and aren’t added to your food budget.</p>
-    </div>
-  </div>`;
-};
 function fmtPace(c) { if (!c.km || !c.min) return ''; const s = Math.round(c.min * 60 / c.km); return `${Math.floor(s / 60)}:${pad(s % 60)} /km`; }
 
 /* ---------- Today strip ---------- */
-function activityStrip(k) {
-  const h = sleepHours(k), st = stepsOn(k), cm = cardioMin(k);
-  return `<a class="card act-strip" href="#activity" data-action="act-open" data-date="${k}">
-    <span>😴 <b>${h != null ? fmtHM(h) : '–'}</b><small>sleep</small></span>
-    <span>👟 <b class="act-steps${st >= stepsGoal() ? ' done' : ''}"><span class="num">${fmtKcal(st || 0)}</span><i class="num">/${fmtKcal(stepsGoal())}</i></b><small>steps</small></span>
-    <span>🏃 <b>${cm ? cm + ' min' : '–'}</b><small>cardio</small></span>
-  </a>`;
-}
 
 /* ---------- Insights & coach hooks ---------- */
 function activityFindings(days, add) {
@@ -221,7 +158,7 @@ function activityFindings(days, add) {
   const sd = days.filter(d => stepsOn(d));
   if (sd.length >= 5) {
     const a = avg(sd.map(stepsOn));
-    if (a < stepsGoal() * 0.8) add('info', '👟', `You average ${Math.round(a).toLocaleString()} steps on logged days (goal ${stepsGoal().toLocaleString()}).`, 2);
+    if (a < stepsGoal() * 0.8) add('info', '👟', `You average ${fmtKcal(a)} steps on logged days (goal ${fmtKcal(stepsGoal())}).`, 2);
     const hi = sd.filter(d => stepsOn(d) >= stepsGoal()).map(d => state.journal[d]?.mood).filter(Boolean);
     const lo = sd.filter(d => stepsOn(d) < stepsGoal()).map(d => state.journal[d]?.mood).filter(Boolean);
     if (hi.length >= 3 && lo.length >= 3 && avg(hi) - avg(lo) >= 0.3) add('good', '👟', `On days you reach your step goal your mood averages ${round(avg(hi))} vs ${round(avg(lo))}.`, 3);
@@ -243,14 +180,10 @@ function activitySnapshot() {
 
 /* ---------- Actions ---------- */
 Object.assign(actions, {
-  'act-day': d => { activityDate = d.date > dkey() ? dkey() : d.date; render(); },
-  'act-open': (d, el, e) => { e.preventDefault(); activityDate = d.date; location.hash = '#activity'; },
   'act-sleep': () => sleepForm(activityDate),
   'act-steps': () => stepsForm(activityDate),
   'act-cardio': () => cardioForm(activityDate),
   'act-cardio-edit': d => cardioForm(activityDate, cardioOn(activityDate).find(c => c.id === d.id)),
   'act-goals': () => activityGoalsForm(),
   'today-sleep': () => sleepForm(todayDate),
-  'today-steps': () => stepsForm(todayDate),
-  'today-cardio': () => cardioForm(todayDate),
 });

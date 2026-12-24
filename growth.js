@@ -1,39 +1,12 @@
 'use strict';
 /* The trainer, stage 6: progress and motivation. A Progress page with Body (measurements, body fat estimate,
    "future you"), Strength (muscle map of this week's sets, strength levels against body weight, training block with
-   focus), Records (lifts, runs, steps, streaks) and Challenges; smart reminders for workouts you keep missing, a
-   streak freeze (one missed day a week doesn't break a habit streak) and a Year in review. Texts in both languages. */
+   focus), Records (lifts, runs, steps, streaks) and Challenges; smart reminders for workouts you keep missing and a
+   Year in review. Texts in both languages. */
 
 const gr = () => { state.progress ||= { meas: {}, challenges: [], stretch: {}, dismissed: {} }; return state.progress; };
 const gNum1 = v => String(round(v, 1)).replace('.', LANG === 'cs' ? ',' : '.');
 const latestW = () => latestWeight() ?? nut().profile?.weight ?? null;
-
-/* ---------- Streak freeze ---------- */
-// A daily habit's streak survives one missed day a week (the missed day doesn't count, it just doesn't break it).
-{
-  const base = streak;
-  streak = function (h) {
-    if (hSched(h).type === 'weekly') return base(h);
-    let d = new Date(), n = 0, lastFreeze = null;
-    if (!hDone(h, dkey(d))) d = addDays(d, -1);
-    for (let guard = 0; guard < 3660; guard++) {
-      const k = dkey(d);
-      if (k < (h.created || '0000')) break;
-      if (hDue(h, k)) {
-        if (hDone(h, k)) n++;
-        else if (n > 0 && (!lastFreeze || daysBetween(k, lastFreeze) >= 7)) lastFreeze = k; // frozen
-        else break;
-      }
-      d = addDays(d, -1);
-    }
-    return n;
-  };
-}
-
-{
-  const base = bestStreak;
-  bestStreak = h => Math.max(base(h), streak(h)); // the current streak (with its freeze) can be the best one
-}
 
 /* ---------- Body: measurements and body fat ---------- */
 const MEAS = [['waist', 'Waist', 'Pas'], ['hips', 'Hips', 'Boky'], ['chest', 'Chest', 'Hrudník'], ['arm', 'Arm', 'Paže'], ['thigh', 'Thigh', 'Stehno'], ['neck', 'Neck', 'Krk']];
@@ -85,13 +58,15 @@ function grBody() {
         : `<p class="small muted" style="margin:6px 0">${L2('Measure every 2–4 weeks in the morning. The waist often shrinks even when the scale doesn’t move.', 'Měř se každé 2–4 týdny ráno. Pas se často zmenšuje, i když váha stojí.')}</p>`}
       <button class="btn ${last ? 'ghost' : 'primary'}" style="width:100%;margin-top:8px" data-action="gr-meas">${icon('plus')} ${L2('Add measurements', 'Přidat míry')}</button>
     </div>
-    <div class="card gr-fut"><b>🔮 ${L2('Future you', 'Budoucí ty')}</b>
+    <div class="card gr-fut"><b>${L2('Future you', 'Budoucí ty')}</b>
       ${w != null && (slope != null || plan != null) ? `<div class="gr-ft"><span></span>${fut.map(f => `<span class="small muted">${f.wk} ${L2('wk', 'týd.')}</span>`).join('')}</div>
         ${slope != null ? `<div class="gr-ft"><span class="small">${L2('Your pace', 'Tvoje tempo')}</span>${fut.map(f => `<b class="num">${gNum1(f.you)}</b>`).join('')}</div>` : ''}
         ${plan != null ? `<div class="gr-ft"><span class="small">${L2('Plan pace', 'Tempo plánu')}</span>${fut.map(f => `<b class="num" style="color:#a3ff5e">${gNum1(f.plan)}</b>`).join('')}</div>` : ''}
         <p class="small muted" style="margin:6px 0 0">${slope != null ? L2(`Last 4 weeks: ${slope * 7 < 0 ? '−' : '+'}${gNum1(Math.abs(slope * 7))} kg a week.`, `Poslední 4 týdny: ${slope * 7 < 0 ? '−' : '+'}${gNum1(Math.abs(slope * 7))} kg týdně.`) : L2('Weigh in a few more times to see your own pace.', 'Zvaž se ještě párkrát a uvidíš své tempo.')}</p>`
         : `<p class="small muted" style="margin:6px 0 0">${L2('Log your weight a few times to see where you are heading.', 'Zapiš si váhu párkrát a uvidíš, kam směřuješ.')}</p>`}
-    </div>`;
+    </div>
+    ${linkCard({ ic: 'camera', c: '#3dd9ff', title: L2('Progress photos', 'Fotky postavy'), sub: photoDates().length ? L2(`${photoDates().length} photo days`, `${photoDates().length} ${plCs(photoDates().length, 'den', 'dny', 'dní')} s fotkami`) : L2('Front, side and back, every 2–4 weeks', 'Zepředu, z boku a zezadu, každé 2–4 týdny'), href: '#photos' })}
+    ${weightFold()}`;
 }
 
 /* ---------- Strength: muscle map, levels, training block ---------- */
@@ -160,7 +135,7 @@ function missedDay() {
   for (const wd of P.weekdays) {
     const occ = [1, 2, 3, 4].map(n => { const d = addDays(parseKey(weekStart()), wd - 7 * n); return dkey(d); }).filter(d => d >= P.created && d < today).slice(0, 3);
     if (occ.length < 3) continue;
-    const missed = occ.filter(d => !(state.training.logs[d] || []).length && !cardioOn(d).some(c => c.plan));
+    const missed = occ.filter(d => !inMode(rcv().mode, d) && !(state.training.logs[d] || []).length && !cardioOn(d).some(c => c.plan)); // sick and travel days don't count
     if (missed.length >= 2) {
       const free = [1, 2, -1, 3, -2].map(o => wd + o).find(x => x >= 0 && x <= 6 && !P.weekdays.includes(x));
       if (free != null && !gr().dismissed[`${wd}>${free}`]) return { wd, to: free, n: missed.length };
@@ -176,30 +151,37 @@ function smartCard() {
     <div class="row" style="gap:8px;flex-wrap:nowrap"><button class="btn sm primary" style="flex:1" data-action="gr-move" data-from="${m.wd}" data-to="${m.to}">${L2('Move it', 'Přesunout')}</button><button class="btn sm ghost" data-action="gr-keep" data-k="${m.wd}>${m.to}">${L2('Keep', 'Ponechat')}</button></div></div>`;
 }
 
+// The weight chart (90 days) with the last weigh-ins to correct.
+function weightFold() {
+  const w = nut().weight, ks = Object.keys(w).sort().filter(d => d >= dkey(addDays(new Date(), -90))), v = ks.map(d => w[d]);
+  if (!ks.length) return '';
+  return fold(L2('Weight, last 90 days', 'Váha, posledních 90 dní'), (v.length > 1 ? lineChart([{ name: L2('Weight', 'Váha'), color: 'var(--accent)', values: v }], ks.map(d => fmtDate(d)), { min: Math.floor(Math.min(...v) - 1), max: Math.ceil(Math.max(...v) + 1), ticks: 4 }) : '') + weightHistoryHtml(8), { open: true });
+}
+
 /* ---------- Records ---------- */
 function grRecords() {
   const T = state.training || {}, a = act(), rows = [];
-  Object.entries(T.best || {}).sort((x, y) => y[1].e - x[1].e).forEach(([id, b]) => rows.push(['🏋️', exName(id), `${gNum1(b.kg)} kg × ${b.reps}`, b.date]));
+  Object.entries(T.best || {}).sort((x, y) => y[1].e - x[1].e).forEach(([id, b]) => rows.push([['barbell', '#ff8a3d'], exName(id), `${gNum1(b.kg)} kg × ${b.reps}`, b.date]));
   const runs = Object.entries(a.cardio || {}).flatMap(([d, l]) => l.filter(c => c.type === 'run').map(c => ({ d, ...c })));
-  const far = runs.filter(r => r.km).sort((x, y) => y.km - x.km)[0]; if (far) rows.push(['🏃', L2('Longest run', 'Nejdelší běh'), `${gNum1(far.km)} km`, far.d]);
-  const longest = runs.sort((x, y) => y.min - x.min)[0]; if (longest) rows.push(['⏱️', L2('Longest run time', 'Nejdelší běh časem'), `${longest.min} min`, longest.d]);
-  const fast = runs.filter(r => r.km >= 1).map(r => ({ ...r, pace: r.min / r.km })).sort((x, y) => x.pace - y.pace)[0]; if (fast) rows.push(['⚡', L2('Fastest pace', 'Nejrychlejší tempo'), `${Math.floor(fast.pace)}:${pad(Math.round(fast.pace % 1 * 60))} /km`, fast.d]);
-  const st = Object.entries(a.steps || {}).sort((x, y) => y[1] - x[1])[0]; if (st && st[1]) rows.push(['👟', L2('Most steps', 'Nejvíc kroků'), fmtKcal(st[1]), st[0]]);
-  const vol = Object.entries(T.logs || {}).flatMap(([d, l]) => l.map(x => ({ d, v: x.vol }))).sort((x, y) => y.v - x.v)[0]; if (vol?.v) rows.push(['📦', L2('Biggest workout', 'Největší trénink'), `${fmtKcal(vol.v)} kg`, vol.d]);
-  const hs = state.habits.map(h => ({ h, b: bestStreak(h) })).sort((x, y) => y.b - x.b)[0]; if (hs?.b) rows.push(['🔥', `${L2('Best streak', 'Nejdelší série')} · <span class="no-tr">${esc(hs.h.name)}</span>`, `${hs.b} ${hSched(hs.h).type === 'weekly' ? L2('wk', 'týd.') : L2('days', 'dní')}`, null]);
-  return `<div class="card gr-rec">${rows.length ? rows.map(([e, n, v, d]) => `<div class="gr-r"><span class="gr-re">${e}</span><span class="gr-rn">${n}</span><b class="num">${v}</b><small class="muted num">${d ? fmtDate(d, { day: 'numeric', month: 'numeric', year: '2-digit' }) : ''}</small></div>`).join('')
+  const far = runs.filter(r => r.km).sort((x, y) => y.km - x.km)[0]; if (far) rows.push([['run', '#3dd9ff'], L2('Longest run', 'Nejdelší běh'), `${gNum1(far.km)} km`, far.d]);
+  const longest = runs.sort((x, y) => y.min - x.min)[0]; if (longest) rows.push([['clock', '#3dd9ff'], L2('Longest run time', 'Nejdelší běh časem'), `${longest.min} min`, longest.d]);
+  const fast = runs.filter(r => r.km >= 1).map(r => ({ ...r, pace: r.min / r.km })).sort((x, y) => x.pace - y.pace)[0]; if (fast) rows.push([['trend', '#3dd9ff'], L2('Fastest pace', 'Nejrychlejší tempo'), `${Math.floor(fast.pace)}:${pad(Math.round(fast.pace % 1 * 60))} /km`, fast.d]);
+  const st = Object.entries(a.steps || {}).sort((x, y) => y[1] - x[1])[0]; if (st && st[1]) rows.push([['steps', '#3dd9ff'], L2('Most steps', 'Nejvíc kroků'), fmtKcal(st[1]), st[0]]);
+  const vol = Object.entries(T.logs || {}).flatMap(([d, l]) => l.map(x => ({ d, v: x.vol }))).sort((x, y) => y.v - x.v)[0]; if (vol?.v) rows.push([['trophy', '#ffb341'], L2('Biggest workout', 'Největší trénink'), `${fmtKcal(vol.v)} kg`, vol.d]);
+  const hs = state.habits.map(h => ({ h, b: bestStreak(h) })).sort((x, y) => y.b - x.b)[0]; if (hs?.b) rows.push([['flame', '#ff8a3d'], `${L2('Best streak', 'Nejdelší série')} · <span class="no-tr">${esc(hs.h.name)}</span>`, `${hs.b} ${hSched(hs.h).type === 'weekly' ? L2('wk', 'týd.') : L2('days', 'dní')}`, null]);
+  return `<div class="card gr-rec">${rows.length ? rows.map(([e, n, v, d]) => `<div class="gr-r">${icBubble(e[0], e[1], 'sm')}<span class="gr-rn">${n}</span><b class="num">${v}</b><small class="muted num">${d ? fmtDate(d, { day: 'numeric', month: 'numeric', year: '2-digit' }) : ''}</small></div>`).join('')
     : `<p class="small muted" style="margin:0">${L2('Your records show up here as you train, run and walk.', 'Tvoje rekordy se tu objeví, jak budeš trénovat, běhat a chodit.')}</p>`}</div>
     <p class="small muted p2-note">${L2('Streak freeze: one missed day a week doesn’t break a daily habit streak.', 'Zmrazení série: jeden vynechaný den za týden denní sérii návyku nepřeruší.')}</p>`;
 }
 
 /* ---------- Challenges ---------- */
 const CHAL = {
-  steps: ['👟', '10 000 steps for a week', '10 000 kroků celý týden', 7, d => (stepsOn(d) || 0) >= 10000],
-  water: ['💧', 'Water goal for a week', 'Cíl vody celý týden', 7, d => waterTotal(d) >= waterGoal()],
-  protein: ['🥩', 'Protein goal for a week', 'Cíl bílkovin celý týden', 7, d => { const t = dayTargets(d); return !!t && dayTotals(d).protein >= t.protein; }],
-  mobility: ['🧘', '30 days of stretching', '30 dní protahování', 30, d => (gr().stretch[d] || 0) > 0],
-  pushups: ['💥', '50 push-ups a day for 2 weeks', '50 kliků denně 2 týdny', 14, d => (gr().challenges.find(c => c.id === 'pushups')?.count?.[d] || 0) >= 50],
-  nosugar: ['🍬', 'No added sugar for 2 weeks', '2 týdny bez přidaného cukru', 14, d => !!gr().challenges.find(c => c.id === 'nosugar')?.count?.[d]],
+  steps: [['steps', '#3dd9ff'], '10 000 steps for a week', '10 000 kroků celý týden', 7, d => (stepsOn(d) || 0) >= 10000],
+  water: [['droplet', '#3dd9ff'], 'Water goal for a week', 'Cíl vody celý týden', 7, d => waterTotal(d) >= waterGoal()],
+  protein: [['utensils', '#ff8a3d'], 'Protein goal for a week', 'Cíl bílkovin celý týden', 7, d => { const t = dayTargets(d); return !!t && dayTotals(d).protein >= t.protein; }],
+  mobility: [['stretch', '#8b87f7'], '30 days of stretching', '30 dní protahování', 30, d => (gr().stretch[d] || 0) > 0],
+  pushups: [['barbell', '#ff8a3d'], '50 push-ups a day for 2 weeks', '50 kliků denně 2 týdny', 14, d => (gr().challenges.find(c => c.id === 'pushups')?.count?.[d] || 0) >= 50],
+  nosugar: [['leaf', '#a3ff5e'], 'No added sugar for 2 weeks', '2 týdny bez přidaného cukru', 14, d => !!gr().challenges.find(c => c.id === 'nosugar')?.count?.[d]],
 };
 function chalState(c) {
   const C = CHAL[c.id], today = dkey(), days = Array.from({ length: C[3] }, (_, i) => dkey(addDays(parseKey(c.start), i)));
@@ -209,33 +191,26 @@ function chalState(c) {
 function grChallenges() {
   const mine = gr().challenges, act0 = mine.filter(c => !c.end);
   return `${act0.map(c => { const C = CHAL[c.id], s = chalState(c); return `<div class="card gr-ch ${s.failed ? 'failed' : s.done ? 'won' : ''}">
-      <div class="row" style="flex-wrap:nowrap;gap:8px"><span class="gr-ce">${C[0]}</span><b style="flex:1">${L2(C[1], C[2])}</b><span class="small muted num">${s.n}/${C[3]}</span></div>
+      <div class="row" style="flex-wrap:nowrap;gap:8px">${icBubble(...C[0], 'sm')}<b style="flex:1">${L2(C[1], C[2])}</b><span class="small muted num">${s.n}/${C[3]}</span></div>
       <div class="gr-cd" style="grid-template-columns:repeat(${Math.min(C[3], 15)},1fr)">${s.st.map(x => `<i class="${x}"></i>`).join('')}</div>
       ${c.id === 'pushups' && !s.failed && !s.done ? `<div class="row" style="gap:6px;margin-top:8px"><span class="small" style="flex:1">${L2('Today', 'Dnes')}: <b class="num">${c.count?.[dkey()] || 0}</b>/50</span><button class="chip-btn" data-action="gr-cnt" data-id="pushups" data-n="10">+10</button><button class="chip-btn" data-action="gr-cnt" data-id="pushups" data-n="25">+25</button></div>` : ''}
       ${c.id === 'nosugar' && !s.failed && !s.done ? `<button class="chip-btn" style="margin-top:8px" data-action="gr-cnt" data-id="nosugar" data-n="1">${c.count?.[dkey()] ? '✓ ' + L2('Done today', 'Dnes splněno') : L2('No sugar today ✓', 'Dnes bez cukru ✓')}</button>` : ''}
       ${s.failed ? `<p class="small" style="margin:8px 0 0">${L2('A day was missed. No problem — start again.', 'Jeden den vypadl. Nevadí, začni znovu.')}</p><button class="btn sm" style="margin-top:6px" data-action="gr-join" data-id="${c.id}">${L2('Restart', 'Začít znovu')}</button>` : s.done ? `<p class="small" style="margin:8px 0 0;color:#a3ff5e">🏆 ${L2('Challenge complete!', 'Výzva splněna!')}</p><button class="btn sm ghost" style="margin-top:6px" data-action="gr-end" data-id="${c.id}">${L2('Archive', 'Archivovat')}</button>` : ''}
     </div>`; }).join('')}
     <div class="set-h p2-sec">${L2('Start a challenge', 'Začni výzvu')}</div>
-    <div class="gr-chs">${Object.entries(CHAL).filter(([id]) => !act0.some(c => c.id === id)).map(([id, C]) => `<button class="card gr-chb" data-action="gr-join" data-id="${id}"><span class="gr-ce">${C[0]}</span><b>${L2(C[1], C[2])}</b><small class="muted">${C[3]} ${L2('days', 'dní')}</small></button>`).join('')}</div>
-    ${mine.filter(c => c.end).length ? `<p class="small muted p2-note">🏆 ${L2('Completed', 'Splněno')}: ${mine.filter(c => c.end).map(c => L2(CHAL[c.id][1], CHAL[c.id][2])).join(' · ')}</p>` : ''}`;
+    <div class="gr-chs">${Object.entries(CHAL).filter(([id]) => !act0.some(c => c.id === id)).map(([id, C]) => `<button class="card gr-chb" data-action="gr-join" data-id="${id}">${icBubble(...C[0], 'sm')}<b>${L2(C[1], C[2])}</b><small class="muted">${C[3]} ${L2('days', 'dní')}</small></button>`).join('')}</div>
+    ${mine.filter(c => c.end).length ? `<p class="small muted p2-note">${L2('Completed', 'Splněno')}: ${mine.filter(c => c.end).map(c => L2(CHAL[c.id][1], CHAL[c.id][2])).join(' · ')}</p>` : ''}`;
 }
-// A finished stretching routine counts for the stretching challenge.
-{
-  const base = psNext;
-  psNext = function (dir) { const r = base(dir); if (PS?.done && !PS.logged) { PS.logged = true; const k = dkey(); gr().stretch[k] = (gr().stretch[k] || 0) + 1; save(); } return r; };
-}
-
 /* ---------- The Progress page ---------- */
 let grTab = 'body';
 views.growth = () => {
   const tabs = [['body', L2('Body', 'Tělo')], ['strength', L2('Strength', 'Síla')], ['records', L2('Records', 'Rekordy')], ['challenges', L2('Challenges', 'Výzvy')]];
   const body = grTab === 'strength' ? grStrength() : grTab === 'records' ? grRecords() : grTab === 'challenges' ? grChallenges() : grBody();
-  return `<div class="no-tr">${p2Head(L2('Progress', 'Pokrok'), `<a class="chip-btn" href="#year">✨ ${new Date().getFullYear()}</a>`)}
+  return `<div class="no-tr">${p2Head(L2('Progress', 'Pokrok'), `<a class="tx-btn" href="#year">${L2('Year in review', 'Rok v přehledu')}</a>`)}
     <div class="mp-tabs" style="grid-template-columns:repeat(4,minmax(0,1fr))">${tabs.map(([k, l]) => `<button class="${grTab === k ? 'on' : ''}" data-action="gr-tab" data-id="${k}">${l}</button>`).join('')}</div>${body}</div>`;
 };
 Object.assign(actions, {
   'gr-tab': d => { grTab = d.id; render(); },
-  'gr-open': d => { grTab = d?.id || 'body'; location.hash = '#growth'; },
   'gr-meas': () => measForm(),
   'gr-focus': d => { const P = state.training.prog; P.focus = d.v; applyFocus(P); commit(); toast(d.v === 'strength' ? L2('Strength focus: 4–6 reps on the big lifts', 'Zaměření na sílu: 4–6 opakování u hlavních cviků') : L2('Muscle focus: 8–12 reps', 'Zaměření na svaly: 8–12 opakování')); },
   'gr-move': d => { const P = state.training.prog; P.weekdays = P.weekdays.map(x => x === +d.from ? +d.to : x).sort(); syncWeek(P); commit(); toast(L2(`Moved to ${WKD[+d.to][2]} ✓`, `Přesunuto na ${WKD[+d.to][3].toLowerCase()} ✓`)); },
@@ -257,45 +232,28 @@ views.year = () => {
   const months = Array.from({ length: 12 }, (_, i) => `${y}-${pad(i + 1)}`).map(m => { const ss = Object.keys(n.log).filter(d => d.startsWith(m)).map(d => typeof dayScore === 'function' ? dayScore(d) : null).filter(v => v != null); return { m, s: ss.length >= 5 ? avg(ss) : null }; });
   const best = months.filter(x => x.s != null).sort((p, q) => q.s - p.s)[0];
   const hs = state.habits.map(h => ({ h, b: bestStreak(h) })).sort((p, q) => q.b - p.b)[0];
-  const tile = (e, big, label) => `<div class="card yr-t"><span class="yr-e">${e}</span><b class="num">${big}</b><span class="small muted">${label}</span></div>`;
+  const tile = (e, big, label) => `<div class="card yr-t">${icBubble(e[0], e[1], 'sm')}<b class="num">${big}</b><span class="small muted">${label}</span></div>`;
   const mname = m => new Date(+m.slice(0, 4), +m.slice(5) - 1, 1).toLocaleDateString(LANG === 'cs' ? 'cs-CZ' : 'en-GB', { month: 'long' });
-  return `<div class="no-tr yr">${p2Head(`✨ ${L2('Your', 'Tvůj')} ${y}`)}
-    <p class="small muted" style="margin:-4px 0 12px">${L2('Everything you did this year, in one place.', 'Všechno, co jsi letos udělal, na jednom místě.')}</p>
+  return `<div class="no-tr yr">${p2Head(`${L2('Your', 'Tvůj')} ${y}`)}
+    <p class="small muted" style="margin:-4px 0 12px">${L2('Everything you did this year, in one place.', 'Celý tvůj rok na jednom místě.')}</p>
     ${wDiff != null ? `<div class="card yr-hero"><span class="small muted">${L2('Weight', 'Váha')}</span><b class="num">${wDiff <= 0 ? '−' : '+'}${gNum1(Math.abs(wDiff))} kg</b><span class="small muted num">${gNum1(n.weight[ws[0]])} → ${gNum1(n.weight[ws.at(-1)])} kg</span></div>` : ''}
     <div class="yr-grid">
-      ${tile('🏋️', logs.length, L2('workouts', 'tréninků'))}${tile('📦', kg >= 1000 ? gNum1(kg / 1000) + ' t' : fmtKcal(kg) + ' kg', L2('lifted', 'zvednuto'))}
-      ${tile('🏃', runs.length, L2('runs', 'běhů') + (km ? ` · ${gNum1(km)} km` : ''))}${tile('🏆', prs, L2('records', 'rekordů'))}
-      ${tile('🍽', foodDays, L2('days of food logged', 'dní se zapsaným jídlem'))}${tile('😴', sl.length ? fmtHM(avg(sl)) : '–', L2('average sleep', 'průměrný spánek'))}
-      ${tile('👟', steps >= 1e6 ? gNum1(steps / 1e6) + ' M' : fmtKcal(steps), L2('steps', 'kroků'))}${tile('📓', journal, L2('journal days', 'dní v deníku'))}
+      ${tile(['barbell', '#ff8a3d'], logs.length, L2('workouts', 'tréninků'))}${tile(['trend', '#ff8a3d'], kg >= 1000 ? gNum1(kg / 1000) + ' t' : fmtKcal(kg) + ' kg', L2('lifted', 'zvednuto'))}
+      ${tile(['run', '#3dd9ff'], runs.length, L2('runs', 'běhů') + (km ? ` · ${gNum1(km)} km` : ''))}${tile(['trophy', '#ffb341'], prs, L2('records', 'rekordů'))}
+      ${tile(['utensils', '#a3ff5e'], foodDays, L2('days of food logged', 'dní se zapsaným jídlem'))}${tile(['moon', '#8b87f7'], sl.length ? fmtHM(avg(sl)) : '–', L2('average sleep', 'průměrný spánek'))}
+      ${tile(['steps', '#3dd9ff'], steps >= 1e6 ? gNum1(steps / 1e6) + ' M' : fmtKcal(steps), L2('steps', 'kroků'))}${tile(['book', '#8b87f7'], journal, L2('journal days', 'dní v deníku'))}
     </div>
-    ${best ? `<div class="card yr-row">🌟 ${L2('Best month', 'Nejlepší měsíc')}: <b>${mname(best.m)}</b> <span class="gr gr-${gradeOf(best.s)}">${gradeOf(best.s)}</span></div>` : ''}
-    ${hs?.b ? `<div class="card yr-row">🔥 ${L2('Longest streak', 'Nejdelší série')}: <b class="no-tr">${esc(hs.h.name)}</b> · ${hs.b} ${L2('days', 'dní')}</div>` : ''}
+    ${best ? `<div class="card yr-row">${L2('Best month', 'Nejlepší měsíc')}: <b>${mname(best.m)}</b> <span class="gr gr-${gradeOf(best.s)}">${gradeOf(best.s)}</span></div>` : ''}
+    ${hs?.b ? `<div class="card yr-row">${L2('Longest streak', 'Nejdelší série')}: <b class="no-tr">${esc(hs.h.name)}</b> · ${hs.b} ${L2('days', 'dní')}</div>` : ''}
     <div class="card yr-bars"><div class="small muted" style="margin-bottom:6px">${L2('Month grades', 'Známky měsíců')}</div><div class="yr-m">${months.map(x => `<span><i style="height:${x.s != null ? x.s * 10 : 4}%;background:${x.s != null ? GRADE_COL[gradeOf(x.s)] : 'rgba(255,255,255,.08)'}"></i><small>${mname(x.m).slice(0, 1).toUpperCase()}</small></span>`).join('')}</div></div>
   </div>`;
 };
 
-/* ---------- Ways in ---------- */
-{
-  const base = views.you;
-  views.you = () => {
-    const html = base(), card = `<button class="card wo-link no-tr" data-action="gr-open"><span class="wo-ni" style="background:rgba(163,255,94,.12)">📈</span><span style="flex:1;text-align:left"><b>${L2('Progress', 'Pokrok')}</b><br><span class="small muted">${L2('Measurements, muscle map, records, challenges', 'Míry, mapa svalů, rekordy, výzvy')}</span></span>${icon('right', 'chev')}</button>`;
-    const i = html.lastIndexOf('</div>');
-    return i < 0 ? html + card : html.slice(0, i) + card + html.slice(i);
-  };
-  Object.assign(views.you, base);
-}
-{
-  const base = views.program;
-  views.program = () => { const html = base(); return progEdit || !state.training?.prog ? html : html.replace('<div class="set-h p2-sec">', smartCard() + '<div class="set-h p2-sec">'); };
-  Object.assign(views.program, base);
-}
-{
-  const base = buildSnapshot;
-  buildSnapshot = function () {
-    const s = base(), L = [], ks = measKeys(), last = gr().meas[ks.at(-1)];
-    if (last) L.push(`Latest measurements (${ks.at(-1)}): ${MEAS.filter(([k]) => last[k]).map(([k, en]) => `${en} ${last[k]} cm`).join(', ')}${bodyFat(last) != null ? `; body fat estimate ${bodyFat(last)} %` : ''}.`);
-    const ch = gr().challenges.filter(c => !c.end); if (ch.length) L.push(`Active challenges: ${ch.map(c => `${CHAL[c.id][1]} (day ${chalState(c).n}/${CHAL[c.id][3]})`).join('; ')}.`);
-    const m = missedDay(); if (m) L.push(`Often skips the ${WKD[m.wd][2]} workout (${m.n} of the last 3).`);
-    return L.length ? s + '\n\n## Progress\n' + L.join('\n') : s;
-  };
-}
+/* ---------- What the coach knows ---------- */
+SNAPSHOT_PARTS.push(() => {
+  const L = [], ks = measKeys(), last = gr().meas[ks.at(-1)], ch = gr().challenges.filter(c => !c.end), m = missedDay();
+  if (last) L.push(`Latest measurements (${ks.at(-1)}): ${MEAS.filter(([k]) => last[k]).map(([k, en]) => `${en} ${last[k]} cm`).join(', ')}${bodyFat(last) != null ? `; body fat estimate ${bodyFat(last)} %` : ''}.`);
+  if (ch.length) L.push(`Active challenges: ${ch.map(c => `${CHAL[c.id][1]} (day ${chalState(c).n}/${CHAL[c.id][3]})`).join('; ')}.`);
+  if (m) L.push(`Often skips the ${WKD[m.wd][2]} workout (${m.n} of the last 3).`);
+  return L.length ? ['## Progress', ...L] : null;
+});

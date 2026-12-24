@@ -66,11 +66,17 @@ const mp = () => { state.mealplan ||= { days: {}, pref: {}, veg: false, recipes:
 const ingName = id => ING[id] ? L2(ING[id][0], ING[id][1]) : id;
 const mpName = m => m.recipe ? m.name : L2(MEAL_LIB[m.id][0], MEAL_LIB[m.id][1]);
 
-// All meals the planner can use: the library plus your recipes (one portion each).
+// The built-in meals with their totals (they never change, so they are worked out once).
+const LIB_MEALS = Object.entries(MEAL_LIB).map(([id, m]) => {
+  const t = m[3].reduce((s, [i, g]) => { const x = ING[i]; return { kcal: s.kcal + x[2] * g / 100, protein: s.protein + x[3] * g / 100, carbs: s.carbs + x[4] * g / 100, fat: s.fat + x[5] * g / 100 }; }, { kcal: 0, protein: 0, carbs: 0, fat: 0 });
+  return { id, slots: [...m[2]].map(c => SLOT_OF[c]), ing: m[3], ...t };
+});
+const LIB_BY_ID = Object.fromEntries(LIB_MEALS.map(m => [m.id, m]));
+const recipeMeal = r => ({ id: 'r:' + r.id, recipe: true, name: r.name, slots: r.slots || [], ing: null, ...r.portion });
+// All meals the planner can use: the library plus your recipes (one portion each), without the ones you don't want.
 function mealPool() {
-  const P = mp(), pool = Object.entries(MEAL_LIB).filter(([id, m]) => !(P.veg && m[3].some(([i]) => ING_MEAT.includes(i))))
-    .map(([id, m]) => { const t = m[3].reduce((s, [i, g]) => { const x = ING[i]; return { kcal: s.kcal + x[2] * g / 100, protein: s.protein + x[3] * g / 100, carbs: s.carbs + x[4] * g / 100, fat: s.fat + x[5] * g / 100 }; }, { kcal: 0, protein: 0, carbs: 0, fat: 0 }); return { id, slots: [...m[2]].map(c => SLOT_OF[c]), ing: m[3], ...t }; });
-  (P.recipes || []).forEach(r => { if (r.slots?.length && r.portion) pool.push({ id: 'r:' + r.id, recipe: true, name: r.name, slots: r.slots, ing: null, ...r.portion }); });
+  const P = mp(), pool = LIB_MEALS.filter(m => !(P.veg && m.ing.some(([i]) => ING_MEAT.includes(i))));
+  P.recipes.forEach(r => { if (r.slots?.length && r.portion) pool.push(recipeMeal(r)); });
   return pool.filter(m => (P.pref[m.id] || 0) >= 0);
 }
 const scaled = (m, f) => ({ kcal: Math.round(m.kcal * f), protein: r1(m.protein * f), carbs: r1(m.carbs * f), fat: r1(m.fat * f) });
@@ -98,12 +104,25 @@ function planDay(k, slots, kcal, protein, keep = []) {
     const pick = pickMeal(slot, kc, pn, [...used, ...prevDays.filter(id => !used.includes(id))], seedOf(k, i)) || pickMeal(slot, kc, pn, used, seedOf(k, i));
     if (!pick) return;
     used.push(pick.id); out.push(pick);
-    const m = mealPool().find(x => x.id === pick.id), s = scaled(m, pick.f);
+    const s = scaled(mealOf(pick), pick.f);
     kLeft -= s.kcal; pLeft -= s.protein;
   });
   return out;
 }
-const mealOf = it => mealPool().find(m => m.id === it.id) || (it.id.startsWith('r:') ? null : null);
+// The meal behind a planned item; null when its recipe was deleted.
+function mealOf(it) {
+  if (LIB_BY_ID[it.id]) return LIB_BY_ID[it.id];
+  const r = it.id.startsWith('r:') && mp().recipes.find(x => 'r:' + x.id === it.id);
+  return r?.portion ? recipeMeal(r) : null;
+}
+// The next planned meal of today that is still ahead (not logged, its part of the day not over or eaten): { it, i, m, s = its numbers }.
+function nextPlanned(k) {
+  const order = ['breakfast', 'lunch', 'snack', 'dinner'], from = order.indexOf(nextMeal(k)), items = mp().days[k]?.items || [];
+  if (from < 0) return null;
+  const eaten = new Set(dayEntries(k).map(e => e.meal));
+  const i = items.findIndex(it => !it.logged && !eaten.has(it.slot) && order.indexOf(it.slot) >= from && mealOf(it)), m = i >= 0 && mealOf(items[i]);
+  return m ? { it: items[i], i, m, s: scaled(m, items[i].f) } : null;
+}
 const hourNow = () => new Date().getHours() + new Date().getMinutes() / 60;
 // "Fill my day": the meals not eaten yet today, sized to what's left.
 function fillDay(k) {
@@ -131,7 +150,7 @@ function mealRow(k, it, i) {
     <div class="row mp-mh"><span class="mp-slot">${MEALS.find(x => x[0] === it.slot)?.[2] || ''} ${tr(MEALS.find(x => x[0] === it.slot)?.[1] || '')}</span><span class="spacer"></span><span class="small muted num">${fmtKcal(s.kcal)} kcal · ${Math.round(s.protein)} g P</span></div>
     <b class="mp-mn">${esc(mpName(m))}</b>
     <p class="small muted mp-ing">${ings}</p>
-    <div class="row mp-act">${it.logged ? `<span class="small" style="color:var(--accent)">✓ ${L2('Logged', 'Zapsáno')}</span>` : past ? '' : `<button class="btn sm primary" data-action="mp-log" data-k="${k}" data-i="${i}">+ ${L2('Log', 'Zapsat')}</button>`}
+    <div class="row mp-act">${it.logged ? `<span class="small" style="color:var(--accent)">✓ ${L2('Logged', 'Zapsáno')}</span>` : past ? '' : `<button class="pill-btn" data-action="mp-log" data-k="${k}" data-i="${i}">${L2('Log', 'Zapsat')}</button>`}
       ${it.logged ? '' : `<button class="chip-btn" data-action="mp-swap" data-k="${k}" data-i="${i}">${icon('swap')} ${L2('Swap', 'Vyměnit')}</button>`}
       <span class="spacer"></span>
       ${m.recipe ? '' : `<button class="icon-btn mp-like ${mp().pref[m.id] > 0 ? 'on' : ''}" data-action="mp-like" data-id="${m.id}" aria-label="${L2('I like this', 'Chutná mi')}">♥</button><button class="icon-btn" data-action="mp-nope" data-id="${m.id}" aria-label="${L2('Not for me', 'Tohle ne')}">✕</button>`}</div>
@@ -151,8 +170,8 @@ function mpToday() {
     </div>
     ${items.length ? items.map((it, i) => mealRow(k, it, i)).join('') : `<p class="small muted p2-note">${L2('Plans what you still eat today so you land on your calories and protein. Eat something else? Log it and tap re-plan.', 'Naplánuje, co ještě dnes sníst, abys trefil kalorie i bílkoviny. Snědl jsi něco jiného? Zapiš to a dej přeplánovat.')}</p>`}
     <div class="mp-ai">
-      <button class="card mp-aib" data-action="mp-ai" data-id="cook"><span class="mp-aii">🧊</span><b>${L2('What can I cook?', 'Co si můžu uvařit?')}</b><small class="muted">${L2('From what you have', 'Z toho, co máš doma')}</small></button>
-      <button class="card mp-aib" data-action="mp-ai" data-id="menu"><span class="mp-aii">🍴</span><b>${L2('Eating out', 'Jídlo venku')}</b><small class="muted">${L2('Best picks from a menu', 'Nejlepší volba z menu')}</small></button>
+      <button class="card mp-aib" data-action="mp-ai" data-id="cook">${icBubble('utensils', '#a3ff5e')}<b>${L2('What can I cook?', 'Co si můžu uvařit?')}</b><small class="muted">${L2('From what you have', 'Z toho, co máš doma')}</small></button>
+      <button class="card mp-aib" data-action="mp-ai" data-id="menu">${icBubble('camera', '#ff8a3d')}<b>${L2('Eating out', 'Jídlo venku')}</b><small class="muted">${L2('Best picks from a menu', 'Nejlepší volba z menu')}</small></button>
     </div>`;
 }
 function mpWeek() {
@@ -167,21 +186,30 @@ function mpWeek() {
 }
 function shopList() {
   const days = Array.from({ length: 7 }, (_, i) => dkey(addDays(new Date(), i))), sum = {};
-  days.forEach(d => (mp().days[d]?.items || []).filter(x => !x.logged).forEach(it => { const m = mealOf(it); if (m?.ing) m.ing.forEach(([id, g]) => { sum[id] = (sum[id] || 0) + g * it.f; }); }));
+  const add = (id, g) => { sum[id] = (sum[id] || 0) + g; };
+  days.forEach(d => (mp().days[d]?.items || []).filter(x => !x.logged).forEach(it => {
+    const m = mealOf(it);
+    if (m?.ing) m.ing.forEach(([id, g]) => add(id, g * it.f));
+    else if (m) { // a recipe: its own ingredients, one portion's share (known ones join the built-in list)
+      const r = mp().recipes.find(x => 'r:' + x.id === m.id);
+      r.items.forEach(x => add(Object.keys(ING).find(id => x.name === ING[id][0] || x.name === ING[id][1]) || 'n:' + x.name, x.grams / r.portions * it.f));
+    }
+  }));
   return sum;
 }
 function mpShop() {
   const sum = shopList(), ids = Object.keys(sum), S = mp().shop;
   if (!ids.length) return `<div class="card">${emptyState({ emoji: '🛒', title: L2('Plan your week first', 'Nejdřív naplánuj týden'), text: L2('The list adds up everything in your plan for the next 7 days.', 'Seznam sečte vše z plánu na dalších 7 dní.'), action: 'mp-tab', attrs: 'data-id="week"', label: L2('Plan the week', 'Naplánovat týden') })}</div>`;
-  const qty = (id, g) => { const pc = ING[id][7]; return pc && pc > 25 ? `${Math.ceil(g / pc)} ${L2('pcs', 'ks')}` : g >= 1000 ? `${String(Math.round(g / 100) / 10).replace('.', LANG === 'cs' ? ',' : '.')} kg` : `${Math.ceil(g / 50) * 50} g`; };
-  return Object.keys(AISLE).map(a => { const list = ids.filter(id => ING[id][6] === a); return list.length ? `<div class="set-h p2-sec">${L2(...AISLE[a])}</div><div class="card mp-shop">${list.map(id => `<label class="mp-si ${S[id] ? 'got' : ''}"><input type="checkbox" data-shop="${id}" ${S[id] ? 'checked' : ''}><span>${ingName(id)}</span><b class="num">${qty(id, sum[id])}</b></label>`).join('')}</div>` : ''; }).join('')
+  const qty = (id, g) => { const pc = ING[id]?.[7]; return pc && pc > 25 ? `${Math.ceil(g / pc)} ${L2('pcs', 'ks')}` : g >= 1000 ? `${String(Math.round(g / 100) / 10).replace('.', LANG === 'cs' ? ',' : '.')} kg` : `${Math.ceil(g / 50) * 50} g`; };
+  const aisles = [...Object.keys(AISLE).map(a => [L2(...AISLE[a]), ids.filter(id => ING[id]?.[6] === a)]), [L2('For your recipes', 'Na tvoje recepty'), ids.filter(id => !ING[id])]];
+  return aisles.map(([title, list]) => { return list.length ? `<div class="set-h p2-sec">${title}</div><div class="card mp-shop">${list.map(id => `<label class="mp-si ${S[id] ? 'got' : ''}"><input type="checkbox" data-shop="${esc(id)}" ${S[id] ? 'checked' : ''}><span>${esc(id.startsWith('n:') ? id.slice(2) : ingName(id))}</span><b class="num">${qty(id, sum[id])}</b></label>`).join('')}</div>` : ''; }).join('')
     + `<button class="btn ghost" style="width:100%;margin-top:6px" data-action="mp-shop-clear">${L2('Clear ticks', 'Zrušit odškrtnutí')}</button>`;
 }
 function mpRecipes() {
   const R = mp().recipes;
-  return `${R.length ? R.map(r => `<button class="card mp-rec" data-action="rc-open" data-id="${r.id}"><b>${esc(r.name)}</b><span class="small muted num">${r.portions} ${L2('portions', 'porcí')} · ${fmtKcal(r.portion.kcal)} kcal · ${Math.round(r.portion.protein)} g P ${L2('per portion', 'na porci')}</span></button>`).join('')
+  return `${R.length ? R.map(r => `<button class="card mp-rec" data-action="recipe-open" data-id="${r.id}"><b>${esc(r.name)}</b><span class="small muted num">${r.portions} ${L2('portions', 'porcí')} · ${fmtKcal(r.portion.kcal)} kcal · ${Math.round(r.portion.protein)} g P ${L2('per portion', 'na porci')}</span></button>`).join('')
     : `<p class="small muted p2-note">${L2('Add your own recipes: the app works out calories per portion, saves it as a food you can log in one tap and uses it in your meal plans.', 'Přidej vlastní recepty: aplikace spočítá kalorie na porci, uloží je jako jídlo na jedno ťuknutí a použije je v plánech.')}</p>`}
-    <button class="btn primary" style="width:100%" data-action="rc-open">${icon('plus')} ${L2('New recipe', 'Nový recept')}</button>`;
+    <button class="btn primary" style="width:100%" data-action="recipe-open">${icon('plus')} ${L2('New recipe', 'Nový recept')}</button>`;
 }
 views.meals = () => {
   const tabs = [['today', L2('Today', 'Dnes')], ['week', L2('Week', 'Týden')], ['shop', L2('Shopping', 'Nákup')], ['recipes', L2('Recipes', 'Recepty')], ['more', L2('More', 'Další')]];
@@ -212,7 +240,13 @@ Object.assign(actions, {
     for (let i = 0; i < 7; i++) { const k = dkey(addDays(new Date(), i)), t = dayTargets(k); if (!t) continue; if (i === 0) { fillDay(k); continue; } mp().days[k] = { items: planDay(k, ['breakfast', 'lunch', 'snack', 'dinner'], t.kcal, t.protein) }; }
     mp().shop = {}; commit(); toast(L2('Week planned ✓ Shopping list is ready', 'Týden naplánovaný ✓ Nákupní seznam je připravený'));
   },
-  'mp-log': d => { const it = mp().days[d.k].items[+d.i]; mpLog(d.k, it); navigator.vibrate?.(20); commit(); toast(L2('Logged ✓', 'Zapsáno ✓')); },
+  'mp-log': d => {
+    const it = mp().days[d.k]?.items[+d.i], m = it && mealOf(it);
+    if (!m || it.logged) return;
+    mpLog(d.k, it); const eid = nut().log[d.k].at(-1).id;
+    navigator.vibrate?.(20); commit();
+    toastUndo(L2(`${mpName(m)} logged ✓`, `${mpName(m)} zapsáno ✓`), () => { nut().log[d.k] = nut().log[d.k].filter(e => e.id !== eid); it.logged = false; commit(); });
+  },
   'mp-swap': d => {
     const day = mp().days[d.k], it = day.items[+d.i], m = mealOf(it), s = scaled(m, it.f);
     it.tried = [...(it.tried || [it.id])];
@@ -232,8 +266,12 @@ let rc = null;
 const RECIPE_PROMPT = ESTIMATE_PROMPT + `
 
 The user sends a RECIPE (a list of ingredients, a whole recipe text, or a link to one). Return every ingredient with the TOTAL amount used in the whole recipe (not per portion), as eaten or as bought raw — be consistent: dry pasta/rice as dry weight, raw meat as raw weight. Include the oil and butter used for cooking.`;
+const rcSum = () => rc.items.reduce((s, x) => ({ kcal: s.kcal + x.kcal, protein: s.protein + x.protein, carbs: s.carbs + x.carbs, fat: s.fat + x.fat, grams: s.grams + x.grams }), { kcal: 0, protein: 0, carbs: 0, fat: 0, grams: 0 });
+function rcTotHtml() {
+  const t = rcSum(), n = Math.max(1, Math.round(+rc.portions || 1));
+  return `<span class="small muted">${L2('Per portion', 'Na porci')}</span><b class="num">${fmtKcal(t.kcal / n)} kcal</b><span class="small num">P ${Math.round(t.protein / n)} · C ${Math.round(t.carbs / n)} · F ${Math.round(t.fat / n)} g · ${Math.round(t.grams / n)} g</span>`;
+}
 function rcView() {
-  const totals = rc.items.reduce((s, x) => ({ kcal: s.kcal + x.kcal, protein: s.protein + x.protein, carbs: s.carbs + x.carbs, fat: s.fat + x.fat, grams: s.grams + x.grams }), { kcal: 0, protein: 0, carbs: 0, fat: 0, grams: 0 }), n = Math.max(1, +rc.portions || 1);
   return `<div class="form rc-sheet no-tr">
     <h2>${rc.id ? L2('Edit recipe', 'Upravit recept') : L2('New recipe', 'Nový recept')}</h2>
     <div class="field-row"><label class="field"><span>${L2('Name', 'Název')}</span><input id="rc-name" value="${esc(rc.name)}" placeholder="${L2('Chicken curry', 'Kuřecí kari')}"></label>
@@ -243,18 +281,25 @@ function rcView() {
     <div class="fr-group">${L2('Or add ingredients', 'Nebo přidej suroviny')}</div>
     <div class="rc-ing">${Object.keys(ING).map(id => `<button type="button" class="chip-btn" data-rc="add" data-id="${id}">${ingName(id)}</button>`).join('')}</div>
     ${rc.items.length ? `<div class="rc-items">${rc.items.map((x, i) => `<div class="rc-it"><span>${esc(x.name)}</span><input inputmode="decimal" data-rcg="${i}" value="${x.grams}"><small class="muted">g</small><button type="button" class="icon-btn" data-rc="del" data-i="${i}" aria-label="${L2('Remove', 'Odebrat')}">✕</button></div>`).join('')}</div>
-      <div class="card rc-tot"><span class="small muted">${L2('Per portion', 'Na porci')}</span><b class="num">${fmtKcal(totals.kcal / n)} kcal</b><span class="small num">P ${Math.round(totals.protein / n)} · C ${Math.round(totals.carbs / n)} · F ${Math.round(totals.fat / n)} g · ${Math.round(totals.grams / n)} g</span></div>` : ''}
+      <div class="card rc-tot">${rcTotHtml()}</div>` : ''}
     <div class="fr-group">${L2('Use in meal plans for', 'Použít v plánech na')}</div>
     <div class="rc-slots">${['breakfast', 'lunch', 'dinner', 'snack'].map(s => `<button type="button" class="chip-btn ${rc.slots.includes(s) ? 'on' : ''}" data-rc="slot" data-id="${s}">${tr(MEALS.find(m => m[0] === s)[1])}</button>`).join('')}</div>
     <div class="form-actions">${rc.id ? `<button type="button" class="btn ghost danger" data-rc="remove" style="margin-right:auto">${L2('Delete', 'Smazat')}</button>` : ''}<button type="button" class="btn ghost" data-rc="close">${L2('Cancel', 'Zrušit')}</button><button type="button" class="btn primary" data-rc="save">${L2('Save', 'Uložit')}</button></div>
   </div>`;
 }
 function rcRender() {
-  const d = $('#modal');
+  const d = $('#modal'), y = d.open ? [d.scrollTop, $('.form', d)?.scrollTop] : null, chips = $('.rc-ing', d)?.scrollTop;
   d.dataset.rc = '1'; d.innerHTML = rcView();
   if (!d.open) d.showModal();
-  $$('[data-rcg]', d).forEach(inp => inp.addEventListener('input', () => { const x = rc.items[+inp.dataset.rcg], g = num(inp.value) || 0, k = g / (x.grams || 1); if (x.grams) Object.assign(x, { grams: g, kcal: x.kcal * k, protein: x.protein * k, carbs: x.carbs * k, fat: x.fat * k }); }));
-  ['rc-name', 'rc-por', 'rc-text'].forEach(id => $('#' + id, d)?.addEventListener('input', e => { rc[{ 'rc-name': 'name', 'rc-por': 'portions', 'rc-text': 'text' }[id]] = e.target.value; }));
+  else if (y) { d.scrollTop = y[0]; $('.form', d).scrollTop = y[1]; $('.rc-ing', d).scrollTop = chips || 0; } // stay where you were
+  const tot = () => { const el = $('.rc-tot', d); if (el) el.innerHTML = rcTotHtml(); };
+  $$('[data-rcg]', d).forEach(inp => inp.addEventListener('input', () => {
+    const x = rc.items[+inp.dataset.rcg], g = num(inp.value);
+    if (!g || g < 0) return;
+    const b = x.base ||= { ...x }, k = g / b.grams; // always from the first amount, so typing "1", "15", "150" stays exact
+    Object.assign(x, { grams: g, kcal: b.kcal * k, protein: b.protein * k, carbs: b.carbs * k, fat: b.fat * k }); tot();
+  }));
+  ['rc-name', 'rc-por', 'rc-text'].forEach(id => $('#' + id, d)?.addEventListener('input', e => { rc[{ 'rc-name': 'name', 'rc-por': 'portions', 'rc-text': 'text' }[id]] = e.target.value; if (id === 'rc-por') tot(); }));
 }
 $('#modal').addEventListener('click', async e => {
   const el = e.target.closest('[data-rc]'), d = $('#modal');
@@ -264,36 +309,34 @@ $('#modal').addEventListener('click', async e => {
   if (a === 'add') { const x = ING[el.dataset.id], g = x[7] && x[7] > 25 ? x[7] : 100; rc.items.push({ name: ingName(el.dataset.id), grams: g, kcal: x[2] * g / 100, protein: x[3] * g / 100, carbs: x[4] * g / 100, fat: x[5] * g / 100 }); }
   else if (a === 'del') rc.items.splice(+el.dataset.i, 1);
   else if (a === 'slot') { const s = el.dataset.id; rc.slots = rc.slots.includes(s) ? rc.slots.filter(x => x !== s) : [...rc.slots, s]; }
-  else if (a === 'remove') { if (!confirm(L2('Delete this recipe?', 'Smazat tento recept?'))) return; mp().recipes = mp().recipes.filter(r => r.id !== rc.id); d.close(); commit(); return; }
+  else if (a === 'remove') { if (!confirm(L2('Delete this recipe?', 'Smazat tento recept?'))) return; mp().recipes = mp().recipes.filter(r => r.id !== rc.id); Object.values(mp().days).forEach(day => { day.items = (day.items || []).filter(x => x.logged || x.id !== 'r:' + rc.id); }); d.close(); commit(); return; }
   else if (a === 'ai') {
     if (!(rc.text || '').trim()) { toast(L2('Paste the recipe first', 'Nejdřív vlož recept')); return; }
     rc.busy = true; rcRender();
     try {
       const link = /https?:\/\//.test(rc.text);
-      const msg = await callClaude({ system: RECIPE_PROMPT, messages: [{ role: 'user', content: rc.text + (link ? '\n\nRead the recipe at the link.' : '') }], onText: () => {}, effort: 'medium',
-        ...(link ? { web: true } : { format: { type: 'json_schema', schema: MEAL_SCHEMA } }) });
-      const txt = textOf(msg.content), json = JSON.parse(link ? (txt.match(/\{[\s\S]*\}/) || ['{}'])[0] : txt);
-      const r = mealFromAi({ items: json.items || [], note: json.note || '' });
+      const r = await askMeal({ system: RECIPE_PROMPT, text: rc.text + (link ? '\n\nRead the recipe at the link.' : ''), web: link });
       rc.items.push(...r.items.map(x => ({ name: x.name, grams: x.grams, kcal: x.kcal, protein: x.protein, carbs: x.carbs, fat: x.fat })));
-      if (!rc.name && json.items?.length) rc.name = rc.text.split('\n')[0].slice(0, 40);
+      if (!r.items.length) toast(r.note || L2('No ingredients found', 'Nenašel jsem žádné suroviny'));
+      else if (!rc.name && !link) rc.name = rc.text.split('\n')[0].slice(0, 40);
     } catch (err) { toast(err.message); }
     rc.busy = false;
   } else if (a === 'save') {
     const n = Math.max(1, Math.round(+rc.portions || 1)), name = (rc.name || '').trim();
     if (!name) { toast(L2('Give the recipe a name', 'Pojmenuj recept')); return; }
     if (!rc.items.length) { toast(L2('Add some ingredients', 'Přidej suroviny')); return; }
-    const t = rc.items.reduce((s, x) => ({ kcal: s.kcal + x.kcal, protein: s.protein + x.protein, carbs: s.carbs + x.carbs, fat: s.fat + x.fat, grams: s.grams + x.grams }), { kcal: 0, protein: 0, carbs: 0, fat: 0, grams: 0 });
+    const t = rcSum();
     const portion = { kcal: Math.round(t.kcal / n), protein: r1(t.protein / n), carbs: r1(t.carbs / n), fat: r1(t.fat / n), grams: Math.round(t.grams / n) };
     const per = { kcal: Math.round(t.kcal / t.grams * 100), protein: r1(t.protein / t.grams * 100), carbs: r1(t.carbs / t.grams * 100), fat: r1(t.fat / t.grams * 100) };
     const f = upsertFood({ name, per, serving: { label: L2('1 portion', '1 porce'), grams: portion.grams }, source: 'recipe' });
-    const R = { id: rc.id || uid(), name, portions: n, items: rc.items.map(x => ({ ...x, kcal: Math.round(x.kcal), protein: r1(x.protein), carbs: r1(x.carbs), fat: r1(x.fat) })), slots: rc.slots, portion, foodId: f.id };
+    const R = { id: rc.id || uid(), name, portions: n, items: rc.items.map(x => ({ name: x.name, grams: x.grams, kcal: Math.round(x.kcal), protein: r1(x.protein), carbs: r1(x.carbs), fat: r1(x.fat) })), slots: rc.slots, portion, foodId: f.id };
     mp().recipes = [...mp().recipes.filter(r => r.id !== R.id), R];
     d.close(); commit(); toast(L2(`Saved: ${fmtKcal(portion.kcal)} kcal per portion`, `Uloženo: ${fmtKcal(portion.kcal)} kcal na porci`)); return;
   }
   rcRender();
 });
 $('#modal').addEventListener('close', () => { delete $('#modal').dataset.rc; });
-actions['rc-open'] = d => { const r = d?.id && mp().recipes.find(x => x.id === d.id); rc = r ? { ...r, items: r.items.map(x => ({ ...x })), slots: [...(r.slots || [])], text: '' } : { id: null, name: '', portions: 4, items: [], slots: ['lunch', 'dinner'], text: '' }; rcRender(); };
+actions['recipe-open'] = d => { const r = d?.id && mp().recipes.find(x => x.id === d.id); rc = r ? { ...r, items: r.items.map(x => ({ ...x })), slots: [...(r.slots || [])], text: '' } : { id: null, name: '', portions: 4, items: [], slots: ['lunch', 'dinner'], text: '' }; rcRender(); };
 
 /* ---------- The coach: what to cook from what you have, what to order from a menu ---------- */
 const COOK_SCHEMA = { type: 'object', properties: { options: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, why: { type: 'string' }, steps: { type: 'string' }, items: MEAL_SCHEMA.properties.items }, required: ['title', 'why', 'steps', 'items'], additionalProperties: false } }, note: { type: 'string' } }, required: ['options', 'note'], additionalProperties: false };
@@ -305,7 +348,7 @@ function aiNeedText() {
 function mpAiView() {
   const A = mpAi, cook = A.kind === 'cook';
   return `<div class="form no-tr mpai-sheet">
-    <h2>${cook ? '🧊 ' + L2('What can I cook?', 'Co si můžu uvařit?') : '🍴 ' + L2('Eating out', 'Jídlo venku')}</h2>
+    <h2>${cook ? L2('What can I cook?', 'Co si můžu uvařit?') : L2('Eating out', 'Jídlo venku')}</h2>
     <p class="small muted" style="margin:0">${cook ? L2('Write or photograph what you have. The coach suggests meals that fit what you still need today.', 'Napiš nebo vyfoť, co máš doma. Kouč navrhne jídla, která sedí na to, co ti dnes zbývá.') : L2('Photograph the menu or write the dishes. The coach picks what fits your day best.', 'Vyfoť menu nebo napiš jídla. Kouč vybere, co se ti dnes nejvíc hodí.')}</p>
     <textarea id="mpai-text" rows="3" placeholder="${cook ? L2('eggs, rice, frozen vegetables, chicken…', 'vejce, rýže, mražená zelenina, kuře…') : L2('Restaurant name or dishes from the menu', 'Název restaurace nebo jídla z menu')}">${esc(A.text || '')}</textarea>
     <div class="row" style="gap:8px;flex-wrap:nowrap"><label class="btn ghost" style="flex:1">${icon('camera')} ${A.photo ? L2('Photo added ✓', 'Fotka přidána ✓') : L2('Add photo', 'Přidat fotku')}<input type="file" accept="image/*" capture="environment" id="mpai-photo" hidden></label>
@@ -327,8 +370,8 @@ $('#modal').addEventListener('click', async e => {
   const a = el.dataset.mpai;
   if (a === 'close') { d.close(); return; }
   if (a === 'log') {
-    const o = mpAi.res.options[+el.dataset.i], r = mealFromAi({ items: o.items, note: '' }), slot = defaultMeal();
-    r.items.forEach(x => logRaw(x, slot, dkey())); d.close(); commit(); toast(L2(`${o.title} logged ✓`, `${o.title} zapsáno ✓`)); return;
+    const o = mpAi.res.options[+el.dataset.i], slot = defaultMeal(); // o.items already hold real amounts (see 'go')
+    o.items.forEach(x => logRaw(x, slot, dkey())); d.close(); commit(); toast(L2(`${o.title} logged ✓`, `${o.title} zapsáno ✓`)); return;
   }
   if (a === 'go') {
     if (!getKey()) { d.close(); location.hash = '#coach'; return; }
@@ -376,18 +419,18 @@ function mpMore() {
   const P = mp(), k = dkey(), taken = P.taken[k] || [], caf = caffeineOn(k), alc = alcoholOn(k), ec = sleepEffect(lateCaffeine), ea = sleepEffect(d => alcoholOn(d) > 0), ht = hungerTip();
   const hm = h => h < 1 ? `${Math.round(h * 60)} min` : fmtHM(h);
   const eff = (e, what) => e ? (Math.abs(e.diff) < 0.15 ? L2(`${what}: no clear effect on your sleep so far.`, `${what}: zatím bez jasného vlivu na spánek.`) : L2(`${what}: you sleep ${hm(Math.abs(e.diff))} ${e.diff < 0 ? 'less' : 'more'} on those nights.`, `${what}: ty noci spíš o ${hm(Math.abs(e.diff))} ${e.diff < 0 ? 'méně' : 'více'}.`)) : null;
-  return `<div class="set-h p2-sec">💊 ${L2('Supplements', 'Doplňky')}</div>
+  return `<div class="set-h p2-sec">${L2('Supplements', 'Doplňky')}</div>
     <div class="card mp-supps">${P.supps.length ? P.supps.map(s => `<div class="mp-sp"><button class="wo-ck ${taken.includes(s.id) ? 'on' : ''}" data-action="sp-tick" data-id="${s.id}" aria-label="${L2('Taken', 'Vzato')}">${taken.includes(s.id) ? icon('check') : ''}</button>
       <button class="mp-spn" data-action="sp-edit" data-id="${s.id}"><b>${esc(s.name)}</b><small class="muted">${[s.dose, s.time].filter(Boolean).map(esc).join(' · ')}${suppStreak(s.id) > 1 ? ` · 🔥 ${suppStreak(s.id)}` : ''}</small></button></div>`).join('') : `<p class="small muted" style="margin:0">${L2('Creatine, vitamin D, omega-3… tick them daily, with an optional reminder.', 'Kreatin, vitamín D, omega-3… odškrtávej je denně, s připomínkou.')}</p>`}
       <button class="wd-add" data-action="sp-edit">${icon('plus')} ${L2('Add supplement', 'Přidat doplněk')}</button></div>
-    <div class="set-h p2-sec">☕ ${L2('Caffeine and alcohol', 'Kofein a alkohol')}</div>
+    <div class="set-h p2-sec">${L2('Caffeine and alcohol', 'Kofein a alkohol')}</div>
     <div class="card mp-caf">
       <div class="row"><span style="flex:1">${L2('Caffeine today', 'Kofein dnes')}</span><b class="num" style="color:${caf > 400 ? 'var(--warn)' : 'var(--text)'}">${caf} mg</b></div>${p2Bar(caf / 400, caf > 400 ? '#ffb341' : '#c9a27a')}
       <p class="small muted" style="margin:6px 0 10px">${L2('Up to 400 mg a day is fine for most adults. Last coffee before 14:00 protects your sleep.', 'Do 400 mg denně je pro většinu dospělých v pořádku. Poslední kávu do 14:00 kvůli spánku.')}${lateCaffeine(k) ? ' <b style="color:var(--warn)">' + L2('You had caffeine after 14:00 today.', 'Dnes jsi měl kofein po 14:00.') + '</b>' : ''}</p>
       <div class="row"><span style="flex:1">${L2('Alcohol today', 'Alkohol dnes')}</span><b class="num">${alc} g</b></div>
       <div class="mp-eff">${[eff(ec, L2('Caffeine after 14:00', 'Kofein po 14:00')), eff(ea, L2('Alcohol', 'Alkohol'))].filter(Boolean).map(t => `<p class="small">${t}</p>`).join('') || `<p class="small muted">${L2('Log coffee and drinks in Drinks and your sleep: after a few weeks you see what they do to your sleep.', 'Zapisuj kávu a pití v Pití a svůj spánek: za pár týdnů uvidíš, co dělají se spánkem.')}</p>`}</div>
     </div>
-    <div class="set-h p2-sec">😋 ${L2('Hunger and cravings', 'Hlad a chutě')}</div>
+    <div class="set-h p2-sec">${L2('Hunger and cravings', 'Hlad a chutě')}</div>
     <div class="card mp-hun">
       <div class="row" style="gap:6px;flex-wrap:wrap">${[['', L2('Hungry', 'Hlad')], ['sweet', L2('Sweet', 'Sladké')], ['salty', L2('Salty', 'Slané')], ['fatty', L2('Fatty', 'Tučné')]].map(([v, l]) => `<button class="chip-btn" data-action="hg-add" data-v="${v}">${l}</button>`).join('')}</div>
       <p class="small muted" style="margin:8px 0 0">${ht || L2('Tap when you feel hungry or crave something. After a few days the app shows when it happens and what helps.', 'Ťukni, když máš hlad nebo na něco chuť. Za pár dní aplikace ukáže, kdy to přichází a co pomáhá.')}</p>
@@ -411,15 +454,17 @@ function suppForm(s) {
     onDelete: s ? () => { mp().supps = mp().supps.filter(y => y.id !== s.id); commit(); suppReminders(); } : null,
   });
 }
+// One daily notification per supplement with a time, with a "Taken" button.
 async function suppReminders() {
-  const ln = typeof LN === 'function' ? LN() : null;
+  const ln = LN();
   if (!ln) return;
   try {
     await ln.cancel({ notifications: Array.from({ length: 10 }, (_, i) => ({ id: 6100 + i })) });
-    const list = mp().supps.filter(s => s.time).slice(0, 10).map((s, i) => { const [h, m] = s.time.split(':').map(Number); return { id: 6100 + i, title: `💊 ${s.name}`, body: s.dose || L2('Time for your supplement', 'Čas na doplněk'), schedule: { on: { hour: h, minute: m }, allowWhileIdle: true }, smallIcon: 'ic_stat_logo', iconColor: '#A3FF5E' }; });
+    const list = mp().supps.filter(s => s.time).slice(0, 10).map((s, i) => { const [h, m] = s.time.split(':').map(Number); return { id: 6100 + i, title: `💊 ${s.name}`, body: s.dose || L2('Time for your supplement', 'Čas na doplněk'), schedule: { on: { hour: h, minute: m }, allowWhileIdle: true }, actionTypeId: 'supp', smallIcon: 'ic_stat_logo', iconColor: '#A3FF5E', extra: { quick: 'supp', supp: s.id } }; });
     if (!list.length) return;
     const p = await ln.checkPermissions();
     if (p.display !== 'granted' && (await ln.requestPermissions()).display !== 'granted') return;
+    await quickActionTypes();
     await ln.schedule({ notifications: list });
   } catch (e) { console.warn('Supplement reminders failed: ' + e.message); }
 }
@@ -429,41 +474,17 @@ Object.assign(actions, {
   'hg-add': d => { const n = new Date(); mp().hunger.push({ d: dkey(), t: `${pad(n.getHours())}:${pad(n.getMinutes())}`, kind: d.v || '' }); mp().hunger = mp().hunger.slice(-200); commit(); toast(L2('Noted ✓', 'Zaznamenáno ✓')); },
 });
 
-/* ---------- Food page, Today and the coach ---------- */
-{
-  const base = views.food;
-  views.food = () => {
-    const html = base(), k = foodDate, t = dayTargets(k);
-    if (!t || k < dkey()) return html;
-    const day = mp().days[k], next = day?.items?.find(x => !x.logged), m = next && mealOf(next), s = m && scaled(m, next.f);
-    const card = `<div class="card mp-fc no-tr"><span class="mp-aii">✦</span><span class="mp-fct">${m ? `<span class="small muted">${L2('Next in your plan', 'Další v plánu')} · ${tr(MEALS.find(x => x[0] === next.slot)?.[1] || '')}</span><b>${esc(mpName(m))}</b><span class="small muted num">${fmtKcal(s.kcal)} kcal · ${Math.round(s.protein)} g P</span>` : `<b>${L2('Fill my day', 'Naplánuj mi den')}</b><span class="small muted">${L2('Meals for the rest of today that hit your numbers', 'Jídla na zbytek dne, která trefí tvoje čísla')}</span>`}</span>
-      <button class="btn sm ${m ? '' : 'primary'}" data-action="${m ? 'mp-open' : 'mp-fill-go'}">${m ? L2('Plan', 'Plán') : L2('Plan', 'Naplánovat')}</button></div>`;
-    const i = html.indexOf('<div class="food-meals">');
-    return i < 0 ? html : html.slice(0, i) + card + html.slice(i);
-  };
-  Object.assign(views.food, base);
-}
+/* ---------- Planning from the Food page, and what the coach knows ---------- */
 actions['mp-fill-go'] = () => { if (foodDate === dkey()) fillDay(dkey()); else { const t = dayTargets(foodDate); if (t) mp().days[foodDate] = { items: planDay(foodDate, ['breakfast', 'lunch', 'snack', 'dinner'], t.kcal, t.protein) }; } mpTab = foodDate === dkey() ? 'today' : 'week'; mpDay = foodDate; save(); location.hash = '#meals'; };
-// Supplements on the "Your plan" card on Today.
-function mpTodayRow(k) {
-  const S = mp().supps;
-  if (!S.length || k !== dkey()) return null;
-  const n = (mp().taken[k] || []).filter(id => S.some(s => s.id === id)).length;
-  return { ic: '💊', txt: `${L2('Supplements', 'Doplňky')} ${n}/${S.length}`, done: n >= S.length, act: 'data-action="mp-open" data-id="more"' };
-}
-{
-  const base = buildSnapshot;
-  buildSnapshot = function () {
-    const s = base(), P = state.mealplan;
-    if (!P) return s;
-    const L = [];
-    const today = P.days?.[dkey()]?.items?.filter(x => !x.logged).map(x => { const m = mealOf(x); return m ? `${x.slot}: ${mpName(m)} (${scaled(m, x.f).kcal} kcal)` : ''; }).filter(Boolean);
-    if (today?.length) L.push(`Planned meals left today: ${today.join('; ')}.`);
-    if (P.supps?.length) L.push(`Supplements: ${P.supps.map(x => `${x.name}${x.dose ? ' ' + x.dose : ''}`).join(', ')}; taken today: ${(P.taken[dkey()] || []).length}/${P.supps.length}.`);
-    const caf = caffeineOn(dkey()); if (caf) L.push(`Caffeine today: ${caf} mg${lateCaffeine(dkey()) ? ' (some after 14:00)' : ''}.`);
-    const h = (P.hunger || []).filter(x => x.d >= dkey(addDays(new Date(), -7)));
-    if (h.length) L.push(`Hunger/cravings last 7 days: ${h.map(x => `${x.d.slice(5)} ${x.t}${x.kind ? ' ' + x.kind : ''}`).join(', ')}.`);
-    if (P.recipes?.length) L.push(`My recipes: ${P.recipes.map(r => `${r.name} (${r.portion.kcal} kcal per portion)`).join('; ')}.`);
-    return L.length ? s + '\n\n## Meal plan and habits\n' + L.join('\n') : s;
-  };
-}
+SNAPSHOT_PARTS.push(() => {
+  const P = state.mealplan;
+  if (!P) return null;
+  const L = [], k = dkey(), today = (P.days?.[k]?.items || []).filter(x => !x.logged).map(x => { const m = mealOf(x); return m && `${x.slot}: ${mpName(m)} (${scaled(m, x.f).kcal} kcal)`; }).filter(Boolean);
+  if (today.length) L.push(`Planned meals left today: ${today.join('; ')}.`);
+  if (P.supps?.length) L.push(`Supplements: ${P.supps.map(x => `${x.name}${x.dose ? ' ' + x.dose : ''}`).join(', ')}; taken today: ${(P.taken[k] || []).length}/${P.supps.length}.`);
+  const caf = caffeineOn(k); if (caf) L.push(`Caffeine today: ${caf} mg${lateCaffeine(k) ? ' (some after 14:00)' : ''}.`);
+  const h = (P.hunger || []).filter(x => x.d >= dkey(addDays(new Date(), -7)));
+  if (h.length) L.push(`Hunger/cravings last 7 days: ${h.map(x => `${x.d.slice(5)} ${x.t}${x.kind ? ' ' + x.kind : ''}`).join(', ')}.`);
+  if (P.recipes?.length) L.push(`My recipes: ${P.recipes.map(r => `${r.name} (${r.portion.kcal} kcal per portion)`).join('; ')}.`);
+  return L.length ? ['## Meal plan and habits', ...L] : null;
+});

@@ -13,10 +13,6 @@ function dayLabel(k, short = false) {
   const d = parseKey(k), w = d.toLocaleDateString(undefined, { weekday: short ? 'short' : 'long' });
   return `${w.charAt(0).toUpperCase()}${w.slice(1)} ${d.getDate()}.${d.getMonth() + 1}.`;
 }
-// Day-changer label: "Today" with the date under it, or the weekday + date for other days.
-const dayNavLabel = (k, short = true) => k === dkey()
-  ? `<span class="nav-day"><b>Today</b><small class="muted no-tr">${dayLabel(k, short)}</small></span>`
-  : `<span class="nav-day"><b class="no-tr">${dayLabel(k, short)}</b><small class="muted">${k === dkey(addDays(new Date(), -1)) ? 'Yesterday' : '&nbsp;'}</small></span>`;
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const daysBetween = (a, b) => Math.round((parseKey(b) - parseKey(a)) / 86400000);
 const fmtDate = (k, opts = { month: 'short', day: 'numeric' }) => parseKey(k).toLocaleDateString(undefined, opts);
@@ -77,10 +73,21 @@ function normalize(s) {
     },
   };
 }
+// Day-by-day helper data that would otherwise grow forever (your food, weight, sleep… are never trimmed).
+function trimOld(s) {
+  const older = (o, days) => { const lim = dkey(addDays(new Date(), -days)); for (const k in o || {}) if (k < lim) delete o[k]; };
+  older(s.mealplan?.days, 35); older(s.mealplan?.taken, 400); older(s.coachx?.daily, 14); older(s.coachx?.hide, 7);
+  // Older versions could save coach meal ideas without numbers: work the calories out of the macros, or use 0.
+  for (const list of Object.values(s.nutrition?.log || {})) for (const e of list) {
+    for (const x of ['protein', 'carbs', 'fat']) if (!Number.isFinite(e[x])) e[x] = 0;
+    if (!Number.isFinite(e.kcal)) e.kcal = Math.round(e.protein * 4 + e.carbs * 4 + e.fat * 9);
+  }
+  return s;
+}
 function load() {
   try {
     const raw = localStorage.getItem(STORE);
-    if (raw) return normalize(JSON.parse(raw));
+    if (raw) return trimOld(normalize(JSON.parse(raw)));
   } catch (e) { console.warn('Load failed', e); }
   return normalize({}); // a brand-new app gets every section (meta, coach, activity…) too
 }
@@ -91,10 +98,9 @@ function save() {
   try { localStorage.setItem(STORE, JSON.stringify(state)); }
   catch (e) { toast('Could not save: ' + e.message); }
 }
-function commit() { save(); render(); }
+function commit() { save(); render(); widgetSoon(); } // the home screen widget follows (quick.js)
 
 const areaOf = id => state.areas.find(a => a.id === id) || { id: '', name: 'General', color: '#94a3b8' };
-const areaChip = id => { const a = areaOf(id); return `<span class="chip"><i class="dot" style="background:${esc(a.color)}"></i>${esc(a.name)}</span>`; };
 const areaOptions = (sel, withNone = true) => [
   ...(withNone ? [{ value: '', label: 'General' }] : []),
   ...state.areas.map(a => ({ value: a.id, label: a.name })),
@@ -316,6 +322,7 @@ function openForm({ title, fields, submit = 'Save', onSubmit, onDelete = null, d
   });
   $('[data-close]', dlg).addEventListener('click', () => dlg.close());
   if (onDelete) $('[data-del]', dlg).addEventListener('click', () => { if (onDelete() !== false) dlg.close(); });
+  dressForm(form); // chips, − / + buttons and colour swatches (pages.js)
   dlg.showModal();
   // On phones, don't pop the keyboard up immediately for edit sheets.
   const first = $('input:not([type=hidden]),select,textarea', dlg);
@@ -379,102 +386,11 @@ function lineChart(series, labels, { min, max, ticks = 4, h = 170, w = 460 }) {
 /* ---------- Views ---------- */
 const views = {};
 
-function deadlineText(g) {
-  if (!g.deadline) return '';
-  const d = daysBetween(dkey(), g.deadline);
-  if (g.done) return `due ${fmtDate(g.deadline)}`;
-  if (d < 0) return `<span class="overdue">${-d}d overdue</span>`;
-  if (d === 0) return '<span class="overdue">due today</span>';
-  return `${d}d left`;
-}
-function goalNumbers(g) {
-  const u = g.unit ? ' ' + esc(g.unit) : '';
-  return `${round(num(g.current) ?? 0, 2)} / ${round(num(g.target) ?? 0, 2)}${u}`;
-}
-function goalMini(g) {
-  const p = goalPct(g), a = areaOf(g.areaId);
-  return `<div>
-    <div class="row"><span class="goal-title">${esc(g.title)}</span><span class="spacer"></span><span class="small muted">${Math.round(p * 100)}%</span></div>
-    <div class="bar" style="margin-top:6px"><i style="width:${p * 100}%;background:${esc(a.color)}"></i></div>
-    <div class="goal-meta"><span>${goalNumbers(g)}</span><span>${deadlineText(g)}</span></div>
-  </div>`;
-}
-
 let goalFilter = 'all';
-views.goals = () => {
-  const match = g => goalFilter === 'all' || g.areaId === goalFilter;
-  const active = state.goals.filter(g => !g.done && match(g));
-  const done = state.goals.filter(g => g.done && match(g));
-  const card = g => {
-    const p = goalPct(g), a = areaOf(g.areaId);
-    const log = [...(g.log || [])].reverse();
-    return `<div class="card goal lively ${g.done ? 'done' : ''}" style="--area:${esc(a.color)}">
-      <div class="row">
-        ${areaChip(g.areaId)}<span class="spacer"></span>
-        <button class="icon-btn" title="Edit" data-action="edit-goal" data-id="${g.id}">✎</button>
-        <button class="icon-btn" title="Delete" data-action="del-goal" data-id="${g.id}">🗑</button>
-      </div>
-      <div class="goal-title" style="margin:10px 0 2px;font-size:1.05rem">${esc(g.title)}</div>
-      ${g.why ? `<div class="small muted">${esc(g.why)}</div>` : ''}
-      <div class="row" style="margin-top:12px"><div class="bar" style="flex:1"><i style="width:${p * 100}%;background:${esc(a.color)}"></i></div><b class="small">${Math.round(p * 100)}%</b></div>
-      <div class="goal-meta"><span>${goalNumbers(g)}</span><span>${deadlineText(g)}</span></div>
-      <div class="row" style="margin-top:12px">
-        ${g.done ? `<button class="btn sm" data-action="toggle-goal" data-id="${g.id}">↺ Reopen</button>`
-          : `<button class="btn sm primary" data-action="log-goal" data-id="${g.id}">+ Update progress</button>
-             <button class="btn sm" data-action="toggle-goal" data-id="${g.id}">✓ Mark achieved</button>`}
-      </div>
-      ${log.length ? `<details><summary>History (${log.length})</summary><ul class="log">${log.slice(0, 20).map(l => `<li><span class="muted">${fmtDate(l.date)}</span><b>${round(l.value, 2)}</b><span>${esc(l.note || '')}</span></li>`).join('')}</ul></details>` : ''}
-    </div>`;
-  };
-  return `
-  <div class="page-head">
-    <div><h1>Goals</h1><p>Set measurable targets and log your progress toward them.</p></div>
-    <button class="btn primary" data-action="add-goal">+ New goal</button>
-  </div>
-  <div class="tabs">
-    <button class="tab ${goalFilter === 'all' ? 'active' : ''}" data-action="goal-filter" data-id="all">All</button>
-    ${state.areas.map(a => `<button class="tab ${goalFilter === a.id ? 'active' : ''}" data-action="goal-filter" data-id="${a.id}">${esc(a.name)}</button>`).join('')}
-    <button class="tab ${goalFilter === '' ? 'active' : ''}" data-action="goal-filter" data-id="">General</button>
-  </div>
-  ${active.length ? `<div class="grid cols-2">${active.map(card).join('')}</div>` : `<div class="card">${emptyState({ emoji: '🎯', title: 'No goals yet', text: 'No active goals here yet. Try something like “Run 100 km this month” or “Save €5,000”.', action: 'add-goal', label: 'New goal' })}</div>`}
-  ${done.length ? `<div class="section-title">Achieved 🎉 (${done.length})</div><div class="grid cols-2">${done.map(card).join('')}</div>` : ''}`;
-};
-
 
 let journalDate = dkey();
 let journalQuery = '';
-views.journal = () => {
-  const saved = state.journal[journalDate] || {};
-  const draft = getDraft('j:' + journalDate), moodDraft = getDraft('jm:' + journalDate);
-  const e = { ...saved, ...(draft != null ? { text: draft } : {}), ...(moodDraft ? { mood: moodDraft } : {}) };
-  const hasDraft = draft != null && draft !== (saved.text || '');
-  const entries = Object.keys(state.journal).filter(journalHas).sort().reverse()
-    .filter(k => !journalQuery || (state.journal[k].text || '').toLowerCase().includes(journalQuery.toLowerCase()));
-  return `
-  <div class="page-head">
-    <div><h1>Journal</h1><p>A few lines a day. Track your mood and reflect on what moved you forward.</p></div>
-  </div>
-  <div class="grid cols-2" style="align-items:start">
-    <form class="card stack" id="journal-form">
-      <div class="row">
-        <h2>${journalDate === dkey() ? `Today <span class="muted no-tr" style="font-weight:500">· ${dayLabel(journalDate)}</span>` : `<span class="no-tr">${dayLabel(journalDate)}</span>`}</h2><span class="spacer"></span>
-        <span style="width:170px">${dateInputHtml({ id: 'j-date', value: journalDate, max: dkey() })}</span>
-      </div>
-      <div class="moods">${MOODS.map(m => `<label><input type="radio" name="mood" value="${m.v}" ${e.mood === m.v ? 'checked' : ''}><span class="mood ${e.mood === m.v ? 'on' : ''}" title="${m.l}" style="display:grid;place-items:center">${m.e}</span></label>`).join('')}</div>
-      <label class="field"><span>What happened? What are you grateful for? What did you learn?</span>
-        <textarea name="text" rows="8" placeholder="Write freely…">${esc(e.text || '')}</textarea></label>
-      ${hasDraft ? '<p class="small draft-note" style="margin:0">✎ Draft restored. Tap <b>Save entry</b> to keep it.</p>' : ''}
-      <div class="row"><button class="btn primary" type="submit">Save entry</button>
-        ${journalHas(journalDate) ? `<button type="button" class="btn ghost danger" data-action="del-entry">Delete</button>` : ''}</div>
-    </form>
-    ${fold('Past entries', `<input type="search" id="j-search" placeholder="Search entries…" value="${esc(journalQuery)}" style="margin-bottom:8px">
-      ${entries.length ? entries.slice(0, 60).map(k => {
-        const j = state.journal[k], m = MOODS.find(x => x.v === j.mood);
-        return `<a href="#journal" class="entry entry-link" data-action="open-entry" data-date="${k}"><div class="row"><b>${fmtDate(k, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</b><span class="spacer"></span>${m ? `<span title="${m.l}">${m.e}</span>` : ''}</div>${j.text ? `<p class="small">${esc(j.text.length > 200 ? j.text.slice(0, 200) + '…' : j.text)}</p>` : ''}</a>`;
-      }).join('') : '<p class="muted small">No entries yet.</p>'}`, { sub: `${entries.length}`, open: !!journalQuery })}
-  </div>`;
-};
-views.journal.after = () => {
+function journalAfter() {
   const form = $('#journal-form');
   form.addEventListener('change', e => {
     if (e.target.name === 'mood') {
@@ -503,54 +419,6 @@ views.journal.after = () => {
   });
 };
 
-views.areas = () => {
-  const ratings = sortedRatings();
-  const latest = ratings.at(-1);
-  const base = state.ratings.find(r => r.date === dkey()) || latest;
-  const hist = ratings.slice(-24);
-  return `
-  <div class="page-head">
-    <div><h1>Life Areas</h1><p>Rate each area of your life from 1 (struggling) to 10 (thriving). Check in weekly or monthly to see how your life is changing.</p></div>
-    <button class="btn" data-action="add-area">+ Add area</button>
-  </div>
-  <div class="grid cols-2" style="align-items:start">
-    <div class="card stack">
-      <div class="card-head" style="margin:0"><h2>${state.ratings.some(r => r.date === dkey()) ? 'Today’s check-in' : 'New check-in'}</h2>${latest ? `<span class="small muted">last: ${fmtDate(latest.date)}</span>` : ''}</div>
-      ${state.areas.map(a => {
-        const v = base?.scores[a.id] ?? 5;
-        return `<div class="slider-row">
-          <span class="row" style="flex-wrap:nowrap"><i class="dot" style="background:${esc(a.color)}"></i><span>${esc(a.name)}</span>
-          <button class="icon-btn small" title="Edit area" data-action="edit-area" data-id="${a.id}">✎</button></span>
-          <input type="range" min="1" max="10" step="1" value="${v}" data-area="${a.id}" aria-label="${esc(a.name)}">
-          <output>${v}</output>
-        </div>`;
-      }).join('')}
-      <label class="field"><span>Note (optional)</span><input id="rating-note" placeholder="What’s driving these scores?" value="${esc(state.ratings.find(r => r.date === dkey())?.note || '')}"></label>
-      <div><button class="btn primary" data-action="save-rating">Save check-in</button></div>
-    </div>
-    <div class="card">
-      <div class="card-head"><h2>Balance</h2>${latest ? `<span class="small muted">Score ${round(lifeScore(latest))}/10</span>` : ''}</div>
-      ${latest ? radarChart(state.areas, [
-        ...(ratings.at(-2) ? [{ scores: ratings.at(-2).scores, color: 'var(--muted)', fill: 0, dash: true }] : []),
-        { scores: latest.scores, color: 'var(--accent)', fill: 0.18 },
-      ]) + (ratings.at(-2) ? `<div class="legend" style="justify-content:center;margin-top:8px"><span><i class="dot" style="background:var(--accent)"></i>${fmtDate(latest.date)}</span><span><i class="dot" style="background:var(--muted)"></i>${fmtDate(ratings.at(-2).date)}</span></div>` : '')
-        : '<p class="muted small">Save your first check-in to see your wheel of life.</p>'}
-    </div>
-  </div>
-  <div class="card" style="margin-top:16px">
-    <div class="card-head"><h2>Trend over time</h2></div>
-    ${hist.length >= 2 ? lineChart(
-      state.areas.map(a => ({ name: a.name, color: a.color, values: hist.map(r => r.scores[a.id] ?? null) })),
-      hist.map(r => fmtDate(r.date)), { min: 0, max: 10, ticks: 5, h: 260, w: 820 })
-      + `<div class="legend" style="margin-top:8px">${state.areas.map(a => `<span><i class="dot" style="background:${esc(a.color)}"></i>${esc(a.name)}</span>`).join('')}</div>`
-      : '<p class="muted small">After two or more check-ins you’ll see how each area changes over time.</p>'}
-    ${ratings.some(r => r.note) ? `<div class="section-title">Check-in notes</div>${[...ratings].reverse().filter(r => r.note).slice(0, 10).map(r => `<div class="small" style="padding:4px 0"><span class="muted">${fmtDate(r.date)}</span> — ${esc(r.note)}</div>`).join('')}` : ''}
-  </div>`;
-};
-views.areas.after = () => {
-  $$('input[type=range][data-area]').forEach(inp => inp.addEventListener('input', () => { inp.nextElementSibling.textContent = inp.value; }));
-};
-
 /* ---------- Insights (analysis) ---------- */
 let insightsPeriod = 90;
 const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
@@ -560,7 +428,6 @@ const DOW_LONG = ['Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', '
 const fmtNum = v => Math.abs(v) >= 100 ? String(Math.round(v)) : String(round(v, 1));
 const trunc = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
 const pct = v => v == null ? '–' : Math.round(v * 100) + '%';
-
 
 function goalForecast(g) {
   const today = dkey();
@@ -808,122 +675,12 @@ function heatmap(days) {
     <div class="legend" style="justify-content:flex-end;margin-top:6px">Less ${[0, 1, 2, 3, 4].map(l => `<i class="sq" style="background:${l ? 'var(--accent)' : 'var(--panel-2)'};opacity:${l ? [0, 0.3, 0.5, 0.75, 1][l] : 1}"></i>`).join('')} More</div>`;
 }
 
-const statusChip = s => { const m = GOAL_STATUS[s]; return `<span class="chip tone-${m.tone}">${m.icon} ${m.label}</span>`; };
-
-views.insights = () => {
-  const A = analyze(insightsPeriod);
-  const hasAny = state.habits.length || state.goals.length || Object.keys(state.journal).length || state.ratings.length;
-  const periodTabs = [[30, '30 days'], [90, '90 days'], [365, '1 year']].map(([n, l]) =>
-    `<button class="tab ${insightsPeriod === n ? 'active' : ''}" data-action="insights-period" data-id="${n}">${l}</button>`).join('');
-
-  if (!hasAny) return `<div class="page-head"><div><h1>Insights</h1><p>Patterns and forecasts from your data.</p></div></div>
-    <div class="card">${emptyState({ emoji: '📊', title: 'Nothing to analyze yet', text: 'Nothing to analyze yet. Add some habits and goals, and log your mood for a week or two. Insights will appear here automatically.' })}</div>`;
-
-  const moodHabitCard = A.moodHabit.length
-    ? divergingBars(A.moodHabit.map(x => ({ label: x.h.name, value: x.diff, title: `${x.h.name}: mood ${round(x.on)} on ${x.nOn} days done vs ${round(x.off)} on ${x.nOff} days skipped` })),
-        { fmt: v => (v >= 0 ? '+' : '') + round(v), extent: 2 })
-      + `<div class="legend" style="margin-top:8px"><span><i class="sq" style="background:var(--pos)"></i>Better mood when done</span><span><i class="sq" style="background:var(--neg)"></i>Lower mood when done</span></div>`
-    : `<p class="muted small">Needs at least 3 days with and 3 days without each habit on which you also rated your mood. You have ${A.moodDays.length} mood ratings in this period.</p>`;
-
-  const moodByDay = A.weekday.some(w => w.mood != null)
-    ? columnChart(A.weekday.map(w => ({ name: DOW[w.i], value: w.mood, label: true, title: w.mood != null ? `${DOW_LONG[w.i]}: average mood ${round(w.mood)} (${w.nMood} days)` : `${DOW_LONG[w.i]}: not enough data` })), { max: 5, fmt: v => round(v) })
-    : '<p class="muted small">Rate your mood on a few more days to see patterns.</p>';
-  const habitByDay = A.weekday.some(w => w.habit != null)
-    ? columnChart(A.weekday.map(w => ({ name: DOW[w.i], value: w.habit, label: true, title: w.habit != null ? `${DOW_LONG[w.i]}: ${pct(w.habit)} of habits done` : `${DOW_LONG[w.i]}: no data` })), { max: 1, fmt: v => Math.round(v * 100) })
-    : '<p class="muted small">Track some habits to see patterns.</p>';
-
-  const wk = A.weeks.filter(w => w.rate != null || w.mood != null);
-  const trend = wk.length >= 2
-    ? lineChart([{ name: 'Habits done', color: 'var(--accent)', values: wk.map(w => w.rate != null ? Math.round(w.rate * 100) : null) }], wk.map(w => 'wk of ' + fmtDate(w.wk)), { min: 0, max: 100, ticks: 4 })
-    : '<p class="muted small">Needs at least two weeks of data.</p>';
-  const moodTrend = wk.filter(w => w.mood != null).length >= 2
-    ? lineChart([{ name: 'Avg mood', color: 'var(--accent)', values: wk.map(w => w.mood != null ? round(w.mood) : null) }], wk.map(w => 'wk of ' + fmtDate(w.wk)), { min: 1, max: 5, ticks: 4 })
-    : '<p class="muted small">Needs at least two weeks of mood ratings.</p>';
-
-  // Headline numbers for the period, each compared with the two weeks before.
-  const rateIn = ks => avg(ks.map(habitRateOn).filter(v => v != null));
-  const moodIn = ks => avg(ks.map(k => state.journal[k]?.mood).filter(Boolean));
-  const l14 = lastNDays(14), p14 = lastNDays(28).slice(0, 14);
-  const hr = rateIn(lastNDays(insightsPeriod)), hrNow = rateIn(l14), hrPrev = rateIn(p14);
-  const md = moodIn(lastNDays(insightsPeriod)), mdNow = moodIn(l14), mdPrev = moodIn(p14);
-  const topStreak = [...A.habits].sort((a, b) => b.streak - a.streak)[0];
-  const onTrack = A.goals.filter(x => ['ontrack', 'pace', 'reached'].includes(x.f.status)).length;
-  const trendTag = (now, prev, unit = '', k = 1) => now == null || prev == null || Math.abs(now - prev) * k < 1 ? ''
-    : `<span class="st-trend ${now > prev ? 'up' : 'down'}">${now > prev ? '▲' : '▼'} ${Math.round(Math.abs(now - prev) * k * 10) / 10}${unit}</span>`;
-  const tiles = [
-    statTile({ ic: 'listcheck', c: '#a3ff5e', label: 'Habits done', value: hr != null ? Math.round(hr * 100) + '%' : '–', sub: trendTag(hrNow, hrPrev, ' pts', 100) || `last ${insightsPeriod} days` }),
-    statTile({ ic: 'smile', c: '#ffb341', label: 'Average mood', value: md != null ? `${MOODS[Math.round(md) - 1].e} ${round(md)}` : '–', sub: trendTag(mdNow, mdPrev) || `${A.moodDays.length} days rated` }),
-    statTile({ ic: 'flame', c: '#ff6b3d', label: 'Best streak now', value: topStreak ? `${topStreak.streak}` : '–', sub: topStreak ? esc(topStreak.h.name) : 'no habits yet' }),
-    statTile({ ic: 'target', c: '#3dd9ff', label: 'Goals on track', value: A.goals.length ? `${onTrack}<small>/${A.goals.length}</small>` : '–', sub: A.goals.length ? 'at your current pace' : 'no active goals' }),
-  ].join('');
-
-  const [hl, ...rest] = A.findings;
-  const fRow = f => `<li class="tone-${f.tone}"><span class="f-icon">${f.icon}</span><span>${f.text}</span></li>`;
-  const ringSvg = (p, tone) => { const r = 20, c = 2 * Math.PI * r; return `<svg viewBox="0 0 48 48" class="fc-ring tone-${tone}" aria-hidden="true"><circle cx="24" cy="24" r="${r}" class="ring-bg"/><circle cx="24" cy="24" r="${r}" class="ring-fg" stroke-dasharray="${c.toFixed(1)} ${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - Math.min(1, p))).toFixed(1)}" transform="rotate(-90 24 24)"/></svg>`; };
-
-  return `
-  <div class="page-head">
-    <div><h1>Insights</h1><p>Patterns, trends and forecasts calculated from your habits, moods, goals and check-ins.</p></div>
-    <div class="tabs" style="margin:0">${periodTabs}</div>
-  </div>
-
-  <div class="stat-tiles">${tiles}</div>
-
-  ${hl ? `<div class="hl-finding tone-${hl.tone}"><span class="hl-ic">${hl.icon}</span><div><div class="hl-k">${{ good: 'Biggest win', bad: 'Needs attention', warn: 'Heads up', info: 'Did you know?' }[hl.tone] || 'Top finding'}</div><div class="hl-t">${hl.text}</div></div></div>` : ''}
-
-  <div class="card">
-    <div class="card-head"><h2>💡 Key findings</h2><span class="small muted">last ${insightsPeriod} days</span></div>
-    ${rest.length ? `<ul class="findings lively">${rest.slice(0, 4).map(fRow).join('')}</ul>
-      ${rest.length > 4 ? `<details class="more-findings"><summary>Show ${rest.length - 4} more</summary><ul class="findings lively">${rest.slice(4).map(fRow).join('')}</ul></details>` : ''}`
-      : hl ? '<p class="muted small" style="margin:0">That’s the main pattern so far. More will appear as your data grows.</p>'
-      : '<p class="muted small">No strong patterns yet. Keep logging habits, mood and goal progress, and findings will appear as your data grows.</p>'}
-  </div>
-
-  <div class="card" style="margin-top:16px">
-    <div class="card-head"><h2>🎯 Goal forecasts</h2><span class="small muted">at your average pace</span></div>
-    ${A.goals.length ? `<div class="forecasts lively">${A.goals.map(({ g, f }) => {
-      const u = g.unit ? ' ' + esc(g.unit) : '', p = goalPct(g), tone = GOAL_STATUS[f.status]?.tone || 'info';
-      const parts = [
-        f.status !== 'early' ? `pace ${fmtNum(f.pace * 7)}${u}/wk` : 'log progress for a few days',
-        f.need != null && f.status !== 'reached' ? `needed ${fmtNum(f.need * 7)}${u}/wk` : '',
-        f.eta ? `finish ≈ ${fmtDate(f.eta, { month: 'short', day: 'numeric', year: 'numeric' })}` : '',
-        g.deadline ? `deadline ${fmtDate(g.deadline)}` : '',
-      ].filter(Boolean);
-      return `<div class="forecast fc-${tone}">
-        <div class="fc-ringwrap">${ringSvg(p, tone)}<span class="num">${Math.round(p * 100)}%</span></div>
-        <div class="fc-body"><div class="row" style="flex-wrap:nowrap"><b class="ellipsis">${esc(g.title)}</b><span class="spacer"></span>${statusChip(f.status)}</div>
-          <div class="small muted">${parts.join(' · ')}</div></div>
-      </div>`;
-    }).join('')}</div>` : '<p class="muted small">No active goals.</p>'}
-  </div>
-
-  <div class="grid cols-2" style="margin-top:16px;align-items:start">
-    ${fold('😊 What lifts your mood', `<p class="small muted" style="margin:0 0 10px">How your average mood (1–5) changes on days you do each habit vs days you skip it.</p>${moodHabitCard}`)}
-    ${fold('🗓️ Habit calendar', heatmap(A.days), { sub: 'share of habits done' })}
-    ${fold('📅 Mood by weekday', moodByDay, { sub: 'average, 1–5' })}
-    ${fold('✅ Habits by weekday', habitByDay, { sub: '% completed' })}
-    ${fold('📈 Habit completion by week', trend, { sub: '%' })}
-    ${fold('💭 Mood by week', moodTrend, { sub: 'average, 1–5' })}
-    ${fold('🏆 Habit scorecard', A.habits.length ? `<div class="table-wrap"><table class="table">
-        <thead><tr><th>Habit</th><th class="r">${insightsPeriod}d rate</th><th class="r">Last 2 wks</th><th class="r">Streak</th><th class="r">Best</th></tr></thead>
-        <tbody>${A.habits.map(x => {
-          const ch = x.recent != null && x.before != null ? x.recent - x.before : null;
-          return `<tr><td>${esc(x.h.name)}</td><td class="r num">${pct(x.rate)}</td>
-            <td class="r num">${pct(x.recent)}${ch != null && Math.abs(ch) >= 0.05 ? ` <span class="${ch > 0 ? 'up' : 'down'}">${ch > 0 ? '▲' : '▼'}${Math.round(Math.abs(ch) * 100)}</span>` : ''}</td>
-            <td class="r num">${x.streak}</td><td class="r num">${x.best}</td></tr>`;
-        }).join('')}</tbody></table></div>` : '<p class="muted small">No habits yet.</p>')}
-    ${fold('🧭 Life area changes', A.areas.length ? divergingBars(A.areas.map(x => ({ label: x.a.name, value: x.diff, title: `${x.a.name}: ${x.first} → ${x.last}` })), { fmt: v => (v > 0 ? '+' : '') + v, extent: Math.max(3, ...A.areas.map(x => Math.abs(x.diff))) })
-        + `<div class="legend" style="margin-top:8px"><span><i class="sq" style="background:var(--pos)"></i>Improved</span><span><i class="sq" style="background:var(--neg)"></i>Declined</span></div>`
-        : '<p class="muted small">Needs two or more life-area check-ins within this period.</p>', { sub: 'first vs latest' })}
-  </div>`;
-};
-
 let reviewWeek = weekStart();
 const REVIEW_PROMPTS = [
-  { name: 'wins', label: '🏆 Wins — what went well this week?', ph: 'Big or small, write them down.' },
-  { name: 'challenges', label: '🧗 Challenges — what was hard or didn’t go to plan?', ph: 'What got in the way?' },
-  { name: 'lessons', label: '💡 Lessons — what did you learn?', ph: 'About yourself, your work, other people…' },
-  { name: 'focus', label: '🎯 Focus — your top priorities for next week', ph: '1.\n2.\n3.' },
+  { name: 'wins', label: 'Wins — what went well this week?', ph: 'Big or small, write them down.' },
+  { name: 'challenges', label: 'Challenges — what was hard or didn’t go to plan?', ph: 'What got in the way?' },
+  { name: 'lessons', label: 'Lessons — what did you learn?', ph: 'About yourself, your work, other people…' },
+  { name: 'focus', label: 'Focus — your top priorities for next week', ph: '1.\n2.\n3.' },
 ];
 function weekSummary(wk) {
   const days = weekDays(wk), first = days[0], last = days[6];
@@ -974,25 +731,24 @@ views.review = () => {
   const pct = (a, b) => b ? Math.round(a / b * 100) : null;
   const hRate = pct(s.hDone, s.hPossible), hRatePrev = pct(prevS.hDone, prevS.hPossible);
   const cmp = (cur, prev, unit = '') => cur == null || prev == null ? '' :
-    `<span class="${cur >= prev ? 'up' : 'down'}">${cur >= prev ? '▲' : '▼'} ${Math.abs(round(cur - prev))}${unit}</span> vs last week`;
+    `<span class="${cur >= prev ? 'up' : 'down'}">${cur >= prev ? '▲' : '▼'} ${trDec(Math.abs(round(cur - prev)))}${unit}</span> vs last week`;
   const past = Object.keys(state.reviews).filter(reviewHas).sort().reverse();
 
-  return `
-  <div class="page-head">
-    <div><h1>Weekly review</h1><p>Look back at the week, celebrate progress and set your focus for the next one.</p></div>
-    <div class="row">
-      <button class="btn sm" data-action="review-week" data-date="${prevWk}">‹ Prev</button>
-      <b style="min-width:170px;text-align:center">${range}</b>
-      <button class="btn sm" data-action="review-week" data-date="${nextWk}" ${nextWk > thisWeek ? 'disabled' : ''}>Next ›</button>
-      ${!isCurrent ? `<button class="btn sm ghost" data-action="review-week" data-date="${thisWeek}">This week</button>` : ''}
-    </div>
+  return `<div class="rv2">
+  <div class="page-head p2-head"><div><h1>Weekly review</h1></div></div>
+  <div class="row pg-nav">
+    <button class="icon-btn" data-action="review-week" data-date="${prevWk}" aria-label="${L2('Previous week', 'Předchozí týden')}">${icon('left')}</button>
+    <b>${range}</b>
+    <button class="icon-btn" data-action="review-week" data-date="${nextWk}" ${nextWk > thisWeek ? 'disabled' : ''} aria-label="${L2('Next week', 'Další týden')}">${icon('right')}</button>
+    ${!isCurrent ? `<button class="tx-btn" data-action="review-week" data-date="${thisWeek}">This week</button>` : ''}
   </div>
+  ${reviewGrades(days)}
 
   <div class="grid stats">
-    <div class="card stat lively" style="--c:#a3ff5e"><div class="label">🔥 Habit completion</div><div class="value">${hRate != null ? hRate + '%' : '–'}</div><div class="sub">${s.hDone} of ${s.hPossible} check-offs ${cmp(hRate, hRatePrev, '%') ? '· ' + cmp(hRate, hRatePrev, '%') : ''}</div></div>
-    <div class="card stat lively" style="--c:#ffb341"><div class="label">😊 Average mood</div><div class="value">${s.moodAvg != null ? MOODS[Math.round(s.moodAvg) - 1].e + ' ' + round(s.moodAvg) : '–'}</div><div class="sub">${cmp(s.moodAvg, prevS.moodAvg) || `${s.moods.filter(v => v != null).length} days rated`}</div></div>
-    <div class="card stat lively" style="--c:#3dd9ff"><div class="label">🎯 Goals moved</div><div class="value">${s.goals.length}</div><div class="sub">${s.achieved.length ? `${s.achieved.length} achieved 🎉` : `${s.goals.reduce((a, x) => a + x.updates, 0)} progress updates`}</div></div>
-    <div class="card stat lively" style="--c:#b18cff"><div class="label">📔 Journal</div><div class="value">${s.entries}<span class="muted small"> / ${isCurrent ? s.elapsed : 7}</span></div><div class="sub">days with an entry</div></div>
+    <div class="card stat lively" style="--c:#a3ff5e"><div class="label">Habit completion</div><div class="value">${hRate != null ? hRate + '%' : '–'}</div><div class="sub">${s.hDone} of ${s.hPossible} check-offs ${cmp(hRate, hRatePrev, '%') ? '· ' + cmp(hRate, hRatePrev, '%') : ''}</div></div>
+    <div class="card stat lively" style="--c:#ffb341"><div class="label">Average mood</div><div class="value">${s.moodAvg != null ? MOODS[Math.round(s.moodAvg) - 1].e + ' ' + trDec(round(s.moodAvg)) : '–'}</div><div class="sub">${cmp(s.moodAvg, prevS.moodAvg) || `${s.moods.filter(v => v != null).length} days rated`}</div></div>
+    <div class="card stat lively" style="--c:#3dd9ff"><div class="label">Goals moved</div><div class="value">${s.goals.length}</div><div class="sub">${s.achieved.length ? `${s.achieved.length} achieved 🎉` : `${s.goals.reduce((a, x) => a + x.updates, 0)} progress updates`}</div></div>
+    <div class="card stat lively" style="--c:#b18cff"><div class="label">Journal</div><div class="value">${s.entries}<span class="muted small"> / ${isCurrent ? s.elapsed : 7}</span></div><div class="sub">days with an entry</div></div>
   </div>
 
   <div class="grid cols-2" style="align-items:start">
@@ -1066,7 +822,7 @@ views.review = () => {
       <span class="spacer"></span>${pr.rating ? `<span class="chip">${pr.rating}/10</span>` : ''}</div>
       ${pr.wins ? `<p class="small"><span class="muted">Wins:</span> ${esc(pr.wins.length > 200 ? pr.wins.slice(0, 200) + '…' : pr.wins)}</p>` : ''}
     </div>`;
-  }).join('')}</div>` : ''}`;
+  }).join('')}</div>` : ''}</div>`;
 };
 views.review.after = () => {
   const form = $('#review-form');
@@ -1090,35 +846,7 @@ views.review.after = () => {
   });
 };
 
-views.settings = () => {
-  const count = `${state.goals.length} goals · ${state.habits.length} habits · ${Object.keys(state.journal).length} journal entries · ${state.ratings.length} check-ins · ${Object.keys(state.reviews).length} weekly reviews`;
-  const lb = state.meta?.lastBackup, ago = lb ? daysBetween(lb, dkey()) : null;
-  return `
-  <div class="page-head"><div><h1>Your data</h1><p>Everything is saved automatically, privately on this device. Nothing is uploaded.</p></div></div>
-  <div class="grid cols-2" style="align-items:start">
-    <div class="card stack">
-      <h2>Backup</h2>
-      <p class="muted small" style="margin:0">${count}</p>
-      <p class="small" style="margin:0">Last backup: <b>${lb ? (ago === 0 ? 'today' : `${ago} day${ago === 1 ? '' : 's'} ago`) : 'never'}</b>. Back up about once a month and keep the file somewhere safe (e.g. Google Drive). Uninstalling the app or clearing site data would erase your progress.</p>
-      <div class="row">
-        ${canShareFiles() ? '<button class="btn primary" data-action="export-share">📤 Back up to Drive / email…</button>' : ''}
-        <button class="btn ${canShareFiles() ? '' : 'primary'}" data-action="export">⬇ Download backup</button>
-        <label class="btn" style="cursor:pointer">⬆ Restore backup<input type="file" id="import-file" accept="application/json,.json" hidden></label>
-      </div>
-      <p class="small muted" style="margin:0">Progress photos have their own backup on the Physique page.</p>
-    </div>
-    <div class="card stack">
-      <h2>Storage protection</h2>
-      <p class="small" style="margin:0" id="persist-status">Checking…</p>
-    </div>
-    <div class="card stack">
-      <h2>Start over</h2>
-      <p class="small" style="margin:0">Permanently delete all goals, habits, journal entries and check-ins from this browser.</p>
-      <div><button class="btn danger" data-action="reset">Delete all data</button></div>
-    </div>
-  </div>`;
-};
-views.settings.after = () => {
+function settingsAfter() {
   const ps = $('#persist-status');
   if (NATIVE) ps.textContent = L2('Saved inside the app. It stays there until you uninstall the app or clear its data.', 'Uloženo v aplikaci. Zůstane tam, dokud aplikaci neodinstaluješ nebo nesmažeš její data.');
   else if (navigator.storage?.persisted) {
@@ -1170,7 +898,6 @@ function goalForm(g) {
     },
   });
 }
-
 
 function areaForm(a) {
   const isNew = !a;
@@ -1232,45 +959,12 @@ const actions = {
     });
   },
   // Tapping an emoji only selects it (tap it again to unselect); Save logs it, Cancel goes back.
-  'quick-mood': d => {
-    const k = d.date || dkey(), saved = state.journal[k]?.mood || 0;
-    const cur = moodPick?.date === k ? moodPick.v : saved;
-    const v = cur === +d.mood ? 0 : +d.mood;
-    navigator.vibrate?.(8);
-    moodPick = v === saved ? null : { date: k, v };
-    render();
-  },
-  'mood-cancel': () => { moodPick = null; render(); },
-  'mood-save': d => {
-    const k = d.date || dkey(), v = moodPick?.date === k ? moodPick.v : null;
-    moodPick = null;
-    if (v == null) { render(); return; }
-    navigator.vibrate?.(15);
-    if (v) {
-      state.journal[k] = { ...(state.journal[k] || { text: '' }), mood: v, updated: Date.now() };
-      justMood = v; commit(); justMood = null;
-      toast('Mood logged ' + MOODS.find(m => m.v === v).e);
-    } else {
-      const j = state.journal[k];
-      if (j) { delete j.mood; if (!(j.text || '').trim()) delete state.journal[k]; }
-      commit(); toast('Mood removed');
-    }
-  },
   'open-entry': (d, el, e) => {
     e.preventDefault(); journalDate = d.date;
     if (location.hash !== '#journal') location.hash = '#journal';
     else { render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
   },
   'del-entry': () => { if (confirm('Delete this journal entry?')) { delete state.journal[journalDate]; setDraft('j:' + journalDate, null); commit(); } },
-  'save-rating': () => {
-    const scores = {};
-    $$('input[type=range][data-area]').forEach(i => { scores[i.dataset.area] = +i.value; });
-    const note = $('#rating-note').value.trim();
-    const today = dkey();
-    state.ratings = state.ratings.filter(r => r.date !== today);
-    state.ratings.push({ date: today, scores, note });
-    commit(); toast('Check-in saved ✓');
-  },
   'insights-period': d => { insightsPeriod = +d.id; render(); },
   'review-week': (d, el, e) => { e.preventDefault(); reviewWeek = d.date; if (location.hash !== '#review') location.hash = '#review'; else render(); },
   'del-review': () => { if (confirm('Delete this weekly review?')) { delete state.reviews[reviewWeek]; commit(); } },
@@ -1299,7 +993,7 @@ const actions = {
 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-action]');
-  if (!el || $('#modal').contains(el)) return;
+  if (!el) return;
   const fn = actions[el.dataset.action];
   if (fn) fn(el.dataset, el, e);
 });
@@ -1307,16 +1001,6 @@ document.addEventListener('click', e => {
 /* ---------- Router ---------- */
 function route() { const r = location.hash.slice(1); return views[r] ? r : 'today'; }
 let lastRendered = null, enterTimer = 0;
-let justMood = null; // the mood just picked gets a little "pop"
-let moodPick = null; // a mood tapped on Today but not saved yet: { date, v } (v = 0 means "remove")
-function moodPickerHtml(k, saved) {
-  const pending = moodPick?.date === k, sel = pending ? moodPick.v : (saved || 0);
-  return `<div class="moods mood-row ${pending ? 'picking' : ''}">${MOODS.map(m => `<button class="mood ${sel === m.v ? 'on' : ''}${!pending && saved === m.v && justMood === m.v ? ' pop' : ''}" title="${m.l}" aria-label="${m.l}" data-action="quick-mood" data-mood="${m.v}" data-date="${k}">${m.e}</button>`).join('')}</div>
-    ${pending ? `<div class="mood-confirm"><span class="small">${sel ? `${MOODS[sel - 1].e} <b>${MOODS[sel - 1].l}</b>` : 'Remove this day’s mood?'}</span><span class="spacer"></span>
-      <button class="btn sm ghost" data-action="mood-cancel">Cancel</button>
-      <button class="btn sm primary" data-action="mood-save" data-date="${k}">${sel ? 'Save' : 'Remove'}</button></div>`
-      : saved ? '<p class="small muted mood-hint">Saved ✓ · tap another emoji to change it</p>' : '<p class="small muted mood-hint">Tap an emoji, then Save</p>'}`;
-}
 function render() {
   const r = route();
   const y = window.scrollY;
@@ -1337,8 +1021,9 @@ function render() {
   }
   if (typeof decoratePage === 'function') decoratePage(r, main);
   views[r].after?.();
-  $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.route === r));
-  $('.nav-you')?.classList.toggle('active', ['you', 'more', 'progress', 'week', 'plan'].includes(r) || !!$(`#nav-more [data-route="${r}"]`));
+  // Every sub-page belongs to one of the four tabs of the bottom menu.
+  const tab = ['today', 'food', 'coach'].includes(r) ? r : r === 'meals' ? 'food' : r === 'memory' ? 'coach' : 'you';
+  $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.route === r || a.dataset.route === tab));
   window.scrollTo(0, y);
 }
 

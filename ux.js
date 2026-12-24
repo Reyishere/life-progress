@@ -22,15 +22,15 @@ function goDay(page, k, dir) {
   render();
 }
 
-// Mon–Sun of the week being viewed; dots mark days with entries. ‹ › move one day.
+// Mon–Sun of the week being viewed; dots mark days with entries.
 function weekStrip(page) {
   const P = DAY_PAGES[page], k = P.get(), today = dkey();
   const start = parseKey(weekStart(parseKey(k)));
   const days = Array.from({ length: 7 }, (_, i) => dkey(addDays(start, i)));
-  // ‹ › step one day; passing Monday or Sunday moves the strip to the neighbouring week.
-  const prevDay = dkey(addDays(parseKey(k), -1)), nextDay = dkey(addDays(parseKey(k), 1));
+  // ‹ › move a whole week (same weekday, never past today); the days themselves are one tap away.
+  const prevDay = dkey(addDays(parseKey(k), -7)), nextDay = dkey(addDays(parseKey(k), 7)), lastWeek = days[6] >= today;
   return `<div class="week-strip" data-page="${page}">
-    <button class="ws-arrow" data-action="ws-go" data-page="${page}" data-date="${prevDay}" aria-label="Previous day">${icon('left')}</button>
+    <button class="ws-arrow" data-action="ws-go" data-page="${page}" data-date="${prevDay}" aria-label="${L2('Previous week', 'Předchozí týden')}">${icon('left')}</button>
     ${days.map(d => {
       const dt = parseKey(d), future = d > today;
       return `<button class="ws-day ${d === k ? 'on' : ''} ${d === today ? 'is-today' : ''}" data-action="ws-go" data-page="${page}" data-date="${d}" ${future ? 'disabled' : ''}>
@@ -38,7 +38,7 @@ function weekStrip(page) {
         <span class="ws-num num">${dt.getDate()}</span>
         <span class="ws-dot ${!future && P.has(d) ? 'has' : ''}"></span></button>`;
     }).join('')}
-    <button class="ws-arrow" data-action="ws-go" data-page="${page}" data-date="${nextDay}" ${k >= today ? 'disabled' : ''} aria-label="Next day">${icon('right')}</button>
+    <button class="ws-arrow" data-action="ws-go" data-page="${page}" data-date="${nextDay}" ${lastWeek ? 'disabled' : ''} aria-label="${L2('Next week', 'Další týden')}">${icon('right')}</button>
   </div>
   ${k !== today ? `<button class="back-today" data-action="ws-go" data-page="${page}" data-date="${today}">Back to today</button>` : ''}`;
 }
@@ -101,7 +101,7 @@ let pageAnim = ''; // 'next' / 'prev': which side the new page slides in from
 /* ---------- Toast with an Undo button ---------- */
 function toastUndo(msg, onUndo) {
   const t = $('#toast');
-  t.innerHTML = `<span>${esc(msg)}</span><button type="button" class="toast-btn">Undo</button>`;
+  t.innerHTML = `<span>${esc(msg)}</span><button type="button" class="toast-btn no-tr">${L2('Undo', 'Vrátit')}</button>`;
   t.classList.add('show', 'has-act');
   t.querySelector('.toast-btn').onclick = () => { onUndo(); t.classList.remove('show', 'has-act'); };
   clearTimeout(toastTimer);
@@ -139,7 +139,6 @@ function addSheetHtml(date) {
     ['sheet-manual', 'edit', '#c4c8e0', L2('Quick kcal', 'Rychle kalorie'), L2('Type the numbers yourself', 'Zadej čísla sám')],
   ].filter(Boolean);
   return `<div class="form add-sheet no-tr">
-    <div class="sheet-grip" aria-hidden="true"></div>
     <div class="row" style="flex-wrap:nowrap"><h2>${L2('Add food', 'Přidat jídlo')}</h2><span class="muted small">${dayLabel(date)}</span><span class="spacer"></span>
       <button type="button" class="icon-btn" data-sheet="close" aria-label="${L2('Close', 'Zavřít')}">✕</button></div>
     <div class="as-meals">${MEALS.filter(([id]) => id !== 'drinks').map(([id]) => `<button type="button" class="${id === sheetMeal ? 'on' : ''}" data-sheet="meal" data-id="${id}">${tr(mealName(id))}</button>`).join('')}</div>
@@ -205,57 +204,6 @@ $('#modal').addEventListener('click', e => {
 $('#modal').addEventListener('close', () => { if (!$('#modal').open) { sheetDate = null; coolCamera(); } }); // (ignore if reopened meanwhile)
 
 /* ---------- Calories and macros (Food): one ring for calories, thin bars for the macros ---------- */
-// Shows eaten / target. Tapping it opens the food ideas and the target buttons.
-let macroMore = false;
-function macroCard(k) {
-  const t = dayTargets(k), tot = dayTotals(k);
-  const kOver = t && tot.kcal > t.kcal, kp = t ? Math.min(1, tot.kcal / t.kcal) : 0;
-  const R = 62, L = 2 * Math.PI * R;
-  const macros = MACROS.map(([id, l]) => {
-    const e = tot[id], g = t?.[id], over = g != null && e > g;
-    return `<div class="mc-m ${over ? 'over' : ''}" style="--c:${MACRO_COLORS[id]}">
-      <span class="mc-ml">${l}</span>
-      <span class="mc-mv num"><b>${r1(e)}</b>${g != null ? `<small> / ${g} g</small>` : '<small> g</small>'}</span>
-      ${g != null ? `<span class="mc-bar"><i style="width:${Math.min(100, e / g * 100).toFixed(1)}%"></i></span>` : ''}
-    </div>`;
-  }).join('');
-  const ideas = t ? dietIdeas(k) : '';
-  return `<div class="card macro-card">
-    <button type="button" class="mc-tap" data-action="${t ? 'macro-more' : 'kcal-goal'}" ${t ? `aria-expanded="${macroMore}"` : ''}>
-      <span class="mc-ring ${kOver ? 'over' : ''}">
-        <svg viewBox="0 0 140 140" aria-hidden="true"><circle cx="70" cy="70" r="${R}" class="mc-track"/>
-          ${kp > 0 ? '' : '<!--'}<circle cx="70" cy="70" r="${R}" class="mc-fill" stroke-dasharray="${(L * kp).toFixed(1)} ${L.toFixed(1)}" transform="rotate(-90 70 70)"/>${kp > 0 ? '' : '-->'}</svg>
-        <span class="mc-c"><b class="num">${fmtKcal(tot.kcal)}</b><small class="num">${t ? `/ ${fmtKcal(t.kcal)} kcal` : 'kcal · Set a target ›'}</small></span>
-      </span>
-      <span class="mc-row">${macros}</span>
-    </button>
-    ${t ? `<div class="mc-tools no-tr"><button type="button" class="chip-btn" data-action="kcal-goal">🎯 ${L2('Change goal', 'Změnit cíl')}</button></div>` : ''}
-    ${dietBar(k, false)}
-    ${!t ? `<div class="mc-tools no-tr"><button class="btn sm primary" data-action="kcal-goal">🎯 ${L2('Set your daily targets', 'Nastav si denní cíle')}</button></div>`
-      : macroMore ? `<div class="mc-more">${ideas}<div class="row" style="gap:8px"><button class="btn sm" data-action="food-targets">🎯 Recalculate</button><button class="btn sm ghost" data-action="food-targets-manual">Edit targets</button></div></div>` : ''}
-  </div>`;
-}
-const MACRO_COLORS = { protein: '#a3ff5e', carbs: '#3dd9ff', fat: '#ffb341' };
-actions['macro-more'] = () => { macroMore = !macroMore; render(); };
-
-/* ---------- "For you" carousel (Today) ---------- */
-function forYouCard(items) {
-  if (!items.length) return '';
-  return `<div class="card foryou">
-    <div class="card-head"><h2>For you</h2>${items.length > 1 ? `<span class="small muted num fy-count">1 / ${items.length}</span>` : ''}</div>
-    <div class="fy-track" data-noswipe>${items.map(h => `<div class="fy-item">${h}</div>`).join('')}</div>
-    ${items.length > 1 ? `<div class="fy-dots">${items.map((_, i) => `<span class="${i ? '' : 'on'}"></span>`).join('')}</div>` : ''}
-  </div>`;
-}
-document.addEventListener('scroll', e => {
-  const tr0 = e.target;
-  if (!tr0.classList?.contains('fy-track')) return;
-  const i = Math.round(tr0.scrollLeft / Math.max(1, tr0.clientWidth));
-  const card = tr0.closest('.foryou');
-  card.querySelectorAll('.fy-dots span').forEach((s, j) => s.classList.toggle('on', j === i));
-  const c = card.querySelector('.fy-count');
-  if (c) c.textContent = `${i + 1} / ${card.querySelectorAll('.fy-item').length}`;
-}, true);
 
 /* ---------- Loading skeletons & empty states ---------- */
 const skeletonRows = (n = 4) => `<div class="skel-list" aria-label="Loading">${Array.from({ length: n }, () => '<div class="skel-row"><span class="skel skel-a"></span><span class="skel skel-b"></span></div>').join('')}</div>`;
@@ -275,7 +223,28 @@ ICONS.bell = '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 
 ICONS.globe = '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>';
 ICONS.shield = '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>';
 ICONS.heart = '<path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.1 0 3.5 1.1 4.3 2.4h2c.8-1.3 2.2-2.4 4.3-2.4 3.7 0 5.8 3.9 4.3 7.3C19.5 16.4 12 21 12 21z"/>';
+Object.assign(ICONS, {
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  cart: '<circle cx="9" cy="20" r="1.3"/><circle cx="17.5" cy="20" r="1.3"/><path d="M2.5 3.5h3l2.4 11.2h10.2l2-8H6.4"/>',
+  leaf: '<path d="M5 19C4 9 10 4 20 5c0 10-5 15-15 14zM5 19c2-4 5-7 9-9"/>',
+  pill: '<path d="M10.5 20.5a5 5 0 0 1-7-7l10-10a5 5 0 0 1 7 7zM8.5 8.5l7 7"/>',
+  bed: '<path d="M3 18V6M3 14.5h18V18M21 14.5V12a3 3 0 0 0-3-3h-7v5.5M7 11h.01"/>',
+  clipboard: '<rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9 13l2.2 2.2L15.5 11"/>',
+  trophy: '<path d="M8 4h8v6a4 4 0 0 1-8 0zM8 6H4v1a4 4 0 0 0 4 4M16 6h4v1a4 4 0 0 1-4 4M12 14v4M8.5 20.5h7"/>',
+  run: '<circle cx="14.5" cy="4.5" r="1.8"/><path d="M7 10l3.5-2.5 3.5 2-2.5 4 3 2.5-1 5M11.5 13.5 9 17l-4 .5M14 9.5l2 2.5h3"/>',
+  stretch: '<circle cx="12" cy="4.5" r="1.8"/><path d="M4 8.5l8 1.5 8-1.5M12 10v5M12 15l-5 5M12 15l5 5"/>',
+  plane: '<path d="M21 3 3 10.5l7 3 3 7zM10 13.5 21 3"/>',
+  sick: '<path d="M14 14.5V5a2.5 2.5 0 0 0-5 0v9.5a4.5 4.5 0 1 0 5 0zM11.5 9v8"/>',
+  wind: '<path d="M3 9h11a2.5 2.5 0 1 0-2.5-2.5M3 13h15.5a2.5 2.5 0 1 1-2.5 2.5M3 17h7.5a2 2 0 1 1-2 2"/>',
+});
 ICONS.trash = '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>';
+
+// A line icon in a round bubble of its own colour: the one icon style used on cards, links and menus.
+const icBubble = (ic, c = '#a3ff5e', cls = '') => `<span class="ic-b ${cls}" style="--c:${c}">${icon(ic)}</span>`;
+// An icon with a word under it (hubs on You, the + menu, tiles on Food).
+const icTile = ({ ic, c, label, href = '', attrs = '' }) => href ? `<a class="ic-t" href="${href}">${icBubble(ic, c)}<span>${label}</span></a>` : `<button type="button" class="ic-t" ${attrs}>${icBubble(ic, c)}<span>${label}</span></button>`;
+// A link card: icon, title, one line of text.
+const linkCard = ({ ic, c, title, sub = '', href = '', attrs = '' }) => { const inner = `${icBubble(ic, c)}<span class="lc-t"><b>${title}</b>${sub ? `<span class="small muted">${sub}</span>` : ''}</span>${icon('right', 'chev')}`; return href ? `<a class="card link-card no-tr" href="${href}" ${attrs}>${inner}</a>` : `<button type="button" class="card link-card no-tr" ${attrs}>${inner}</button>`; };
 
 const setRow = ({ ic, title, sub = '', action = '', href = '', attrs = '', right = '', c = '' }) => {
   const inner = `<span class="set-ic"${c ? ` style="--c:${c}"` : ''}>${icon(ic)}</span><span class="set-txt"><b>${title}</b>${sub ? `<span class="small muted">${sub}</span>` : ''}</span>${right || icon('right', 'chev')}`;
@@ -283,29 +252,34 @@ const setRow = ({ ic, title, sub = '', action = '', href = '', attrs = '', right
 };
 const setSection = (title, rows) => `<section class="set-sec"><h3 class="set-h">${title}</h3><div class="card set-card">${rows.join('')}</div></section>`;
 
-const settingsAfter = views.settings.after;
 views.settings = () => {
   const n = nut(), t = n.targets, ag = act().goals || {};
   const lb = state.meta?.lastBackup, ago = lb ? daysBetween(lb, dkey()) : null;
   const count = `${state.goals.length} goals · ${state.habits.length} habits · ${Object.keys(state.journal).length} journal entries`;
   const remN = state.habits.filter(h => h.reminder).length;
   return `
-  <div class="page-head"><div><h1>Settings</h1><p>Everything is saved privately on this device.</p></div></div>
+  <div class="page-head p2-head"><div><h1>Settings</h1><p>Everything is saved privately on this device.</p></div></div>
   <div class="set-wrap">
   ${setSection('Profile & targets', [
+    setRow({ c: '#a3ff5e', ic: 'target', title: L2('Your plan', 'Tvůj plán'), sub: state.trainer ? `${trGoalName(state.trainer.goal)}, ${L2('week', 'týden')} ${trWeek()}` : L2('Not set yet', 'Zatím nenastaveno'), action: state.trainer ? 'tr-open' : 'consult-start' }),
     setRow({ c: '#a3ff5e', ic: 'scale', title: L2('Goal weight', 'Cílová váha'), sub: n.goalWeight != null ? `${String(n.goalWeight).replace('.', LANG === 'cs' ? ',' : '.')} kg` : L2('Not set yet', 'Zatím nenastavena'), action: 'you-goal' }),
     setRow({ c: '#ff8a3d', ic: 'target', title: 'Food targets', sub: t ? `${fmtKcal(t.kcal)} kcal · P ${t.protein} · C ${t.carbs} · F ${t.fat} g` : 'Not set yet', action: 'kcal-goal', attrs: t ? '' : 'data-first="1"' }),
     setRow({ c: '#ffb341', ic: 'utensils', title: 'Diet', sub: `${currentDiet().e} ${dName(currentDiet())}`, action: 'diet-view', attrs: 'data-id=""' }),
     setRow({ c: '#b18cff', ic: 'sparkles', title: 'Recalculate from my body', sub: 'Age, height, weight, activity, goal', action: 'food-targets' }),
     setRow({ c: '#3dd9ff', ic: 'droplet', title: 'Water goal', sub: fmtL(waterGoal()), action: 'water-goal' }),
     setRow({ c: '#ff5c7a', ic: 'heart', title: 'Samsung Health', sub: hcSub(), action: 'health-open' }),
-    setRow({ c: '#8b87f7', ic: 'moon', title: 'Sleep, steps & cardio goals', sub: `${sleepGoal()} h sleep · ${stepsGoal().toLocaleString()} steps`, action: 'act-goals' }),
+    setRow({ c: '#8b87f7', ic: 'moon', title: 'Sleep, steps & cardio goals', sub: `${sleepGoal()} h sleep · ${fmtKcal(stepsGoal())} steps`, action: 'act-goals' }),
   ])}
   ${setSection('AI coach', [
     setRow({ c: '#b18cff', ic: 'sparkles', title: 'Coach settings', sub: getKey() ? 'Connected ✓ · model, key, spending' : 'Not set up — add your key', action: 'coach-settings' }),
-    setRow({ c: '#ffb341', ic: 'calendar', title: 'Monthly report', sub: 'Your month reviewed by the coach', href: '#report' }),
+    setRow({ c: '#8b87f7', ic: 'book', title: L2('What your coach knows', 'Co o tobě kouč ví'), sub: `${cx().facts.length} ${L2('pinned', 'připnuto')}, ${(state.coachMemory || []).length} ${L2('notes', 'poznámek')}`, href: '#memory' }),
+  ])}
+  ${setSection(L2('Quick logging', 'Rychlý zápis'), [
+    setRow({ c: '#8b87f7', ic: 'mic', title: L2('Voice logging', 'Hlasový zápis'), sub: L2('Say what you ate or an exercise', 'Řekni, co jsi snědl, nebo cvik'), action: 'voice-log' }),
+    NATIVE ? setRow({ c: '#a3ff5e', ic: 'chart', title: L2('Home screen widget', 'Widget na plochu'), sub: fmx() ? L2('Hold your home screen → Widgets → Formator', 'Podrž plochu → Widgety → Formator') : L2('Needs the app update', 'Potřebuje aktualizaci aplikace'), action: 'widget-help' }) : '',
   ])}
   ${setSection('Reminders', [
+    NATIVE ? setRow({ c: '#3dd9ff', ic: 'droplet', title: L2('Water reminders', 'Připomínky vody'), sub: waterRemindOn() ? L2('On, 10:30, 14:30, 18:30 with a +250 ml button', 'Zapnuto, 10:30, 14:30, 18:30 s tlačítkem +250 ml') : L2('Off', 'Vypnuto'), action: 'water-remind' }) : '',
     setRow({ c: '#ffd23d', ic: 'bell', title: 'Habit reminders', sub: remN ? `${remN} habit${remN === 1 ? '' : 's'} with a reminder` : 'Add reminders to Google Calendar', href: '#habits' }),
     `<button type="button" class="set-row no-tr" data-action="week-remind"><span class="set-ic" style="--c:#ff8a3d">${icon('calendar')}</span><span class="set-txt"><b>${L2('Plan next week (Sunday 18:00)', 'Naplánuj příští týden (neděle 18:00)')}</b><span class="small muted" id="week-remind-status">…</span></span><span class="sw-dot ${weekRemindOn() ? 'on' : ''}"></span></button>`,
   ])}
@@ -313,6 +287,7 @@ views.settings = () => {
     `<div class="set-row static"><span class="set-ic" style="--c:#3dd9ff">${icon('globe')}</span><span class="set-txt"><b>App language</b><span class="small muted">English / Čeština</span></span>${langSwitch()}</div>`,
   ])}
   ${setSection('Data & backup', [
+    NATIVE ? setRow({ c: '#3dd9ff', ic: 'database', title: L2('Automatic backup', 'Automatická záloha'), sub: `${L2('Daily', 'Denně')}${state.meta?.autoBackup ? `, ${L2('last', 'naposledy')} ${fmtDate(state.meta.autoBackup)}` : ''}, Documents/Formator/auto`, action: 'auto-backup-now' }) : '',
     setRow({ ic: 'database', title: canShareFiles() ? 'Back up to Drive / email' : 'Download backup', sub: `Last backup: ${lb ? (ago === 0 ? 'today' : `${ago} day${ago === 1 ? '' : 's'} ago`) : 'never'} · ${count}`, action: canShareFiles() ? 'export-share' : 'export' }),
     canShareFiles() ? setRow({ ic: 'database', title: 'Download backup file', sub: 'Save a .json file to this device', action: 'export' }) : '',
     `<label class="set-row"><span class="set-ic">${icon('database')}</span><span class="set-txt"><b>Restore backup</b><span class="small muted">Replace data with a backup file</span></span>${icon('right', 'chev')}<input type="file" id="import-file" accept="application/json,.json" hidden></label>`,
@@ -324,7 +299,10 @@ views.settings = () => {
   ])}
   </div>`;
 };
-views.settings.after = settingsAfter; // storage protection status + Restore (from app.js)
+views.settings.after = () => { // storage protection and Restore (app.js), the Sunday reminder's state (week.js)
+  settingsAfter();
+  weekRemindStatus().then(s => { const el = $('#week-remind-status'); if (el) el.textContent = s; });
+};
 
 Object.assign(actions, {
   'ws-go': d => goDay(d.page, d.date > dkey() ? dkey() : d.date),
@@ -332,37 +310,10 @@ Object.assign(actions, {
 
 $$('[data-icon="settings"]').forEach(el => { el.innerHTML = icon('settings'); });
 
-
 /* ---------- Lively sub-pages ---------- */
-// A coloured number tile (Insights): icon bubble, big value, label, small line underneath.
-function statTile({ ic, c, label, value, sub }) {
-  return `<div class="stat-tile" style="--c:${c}"><span class="st-ic">${icon(ic)}</span><span class="st-v num">${value}</span><span class="st-l">${label}</span><span class="st-s small">${sub}</span></div>`;
-}
-// Each sub-page gets a coloured icon badge next to its title.
-const PAGE_BADGES = {
-  habits: ['listcheck', '#a3ff5e', '#5effc4'], goals: ['target', '#3dd9ff', '#7b61ff'], activity: ['moon', '#7b61ff', '#3dd9ff'],
-  photos: ['person', '#ff8a3d', '#ff5c7a'], journal: ['book', '#b18cff', '#ff7ac6'], review: ['calendar', '#5effc4', '#3dd9ff'],
-  insights: ['chart', '#ffd23d', '#ff8a3d'], areas: ['compass', '#5effc4', '#a3ff5e'], settings: ['settings', '#8a8fb0', '#c4c8e0'],
-  coach: ['sparkles', '#b18cff', '#3dd9ff'], report: ['sparkles', '#ffb341', '#ff5c7a'], food: ['utensils', '#ff6b3d', '#ffb341'],
-};
-
-/* ---------- More: every other page, as its own page in the menu ---------- */
-const MORE_PAGES = [
-  ['Track', [['habits', 'Habits'], ['goals', 'Goals'], ['activity', 'Sleep & activity'], ['photos', 'Physique'], ['journal', 'Journal']]],
-  ['Reflect', [['review', 'Weekly review'], ['insights', 'Insights'], ['areas', 'Life areas'], ['report', 'Monthly report']]],
-  ['App', [['settings', 'Settings']]],
-];
-views.more = () => `<div class="page-head"><div><h1>More</h1></div></div>
-  ${MORE_PAGES.map(([title, pages]) => `<div class="more-sec">${title}</div><div class="more-grid">
-    ${pages.map(([r, label]) => { const b = PAGE_BADGES[r]; return `<a class="more-tile" href="#${r}"><span class="pg-badge" style="--g1:${b[1]};--g2:${b[2]}">${icon(b[0])}</span><b>${label}</b></a>`; }).join('')}
-  </div>`).join('')}`;
-
 function decoratePage(r, main) {
   nativeDecorate(r, main);
   if (r !== 'coach') document.body.classList.remove('no-nav');
-  const b = PAGE_BADGES[r], h1 = main.querySelector('.page-head h1');
-  if (!b || !h1 || h1.querySelector('.pg-badge')) return;
-  h1.insertAdjacentHTML('afterbegin', `<span class="pg-badge" style="--g1:${b[1]};--g2:${b[2]}">${icon(b[0])}</span>`);
 }
 
 ICONS.send = '<path d="M12 19V5M5 12l7-7 7 7"/>';

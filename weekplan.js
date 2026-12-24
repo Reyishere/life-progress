@@ -16,7 +16,7 @@ const WK_LV = [['Easy', 'Lehce'], ['Medium', 'Středně'], ['Hard', 'Naplno']];
 const WK_ACTS = {
   mma: ['🥊', '#ff7a59', 'MMA / boxing', 'MMA / box', [7, 9.5, 12], [['Mostly technique', 'Hlavně technika'], ['Mixed', 'Mix'], ['Hard sparring', 'Tvrdý sparing']], 'MMA', 'MMA'],
   football: ['⚽', '#a3ff5e', 'Football', 'Fotbal', [6, 8, 10], [['Casual kickabout', 'Jen tak s kámoši'], ['Training', 'Trénink'], ['Full match', 'Celý zápas']], 'Football', 'Fotbal'],
-  gym: ['🏋️', '#8b87f7', 'Gym', 'Posilovna', [3.5, 5, 6.5], [['Light', 'Lehce'], ['Normal', 'Normálně'], ['Heavy, short rests', 'Naplno, krátké pauzy']], 'Gym', 'Posilka'],
+  gym: ['🏋️', '#ff8a3d', 'Gym', 'Posilovna', [3.5, 5, 6.5], [['Light', 'Lehce'], ['Normal', 'Normálně'], ['Heavy, short rests', 'Naplno, krátké pauzy']], 'Gym', 'Posilka'],
   run: ['🏃', '#3dd9ff', 'Running', 'Běh', [7, 9, 11.5], [['Easy jog', 'Pomalu'], ['Steady', 'Středně'], ['Fast', 'Rychle']], 'Run', 'Běh'],
   bike: ['🚴', '#3dd9ff', 'Cycling', 'Kolo', [5, 7, 9.5], [['Easy', 'V klidu'], ['Steady', 'Středně'], ['Fast or hills', 'Rychle nebo kopce']], 'Bike', 'Kolo'],
   swim: ['🏊', '#3dd9ff', 'Swimming', 'Plavání', [5, 7, 9.5], [['Easy', 'V klidu'], ['Steady laps', 'Plynule bazény'], ['Fast', 'Rychle']], 'Swim', 'Plavání'],
@@ -185,7 +185,6 @@ $('#modal').addEventListener('click', e => {
   wkRender();
 });
 $('#modal').addEventListener('close', () => { if (!$('#modal').open) delete $('#modal').dataset.wk; }); // (ignore if reopened meanwhile)
-actions['week-plan'] = () => weekPlanOpen();
 
 /* ---------- Daily calories: change the goal quickly ---------- */
 // − / + and a slider for the number, goal-speed chips when your burn is known, and the bigger tools.

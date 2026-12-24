@@ -172,8 +172,7 @@ const macroPreview = (m, kcal) => {
 };
 function dietSheetHtml() {
   const n = nut(), cur = n.diet || 'balanced', kcal = n.targets?.kcal || 2000, w = latestWeight() ?? n.profile?.weight, goal = n.profile?.goal;
-  const head = (title, back) => `<div class="sheet-grip" aria-hidden="true"></div>
-    <div class="row" style="flex-wrap:nowrap">${back ? `<button type="button" class="icon-btn" data-diet="back" aria-label="${L2('Back', 'Zpět')}">${icon('left')}</button>` : ''}<h2>${title}</h2><span class="spacer"></span>
+  const head = (title, back) => `<div class="row" style="flex-wrap:nowrap">${back ? `<button type="button" class="icon-btn" data-diet="back" aria-label="${L2('Back', 'Zpět')}">${icon('left')}</button>` : ''}<h2>${title}</h2><span class="spacer"></span>
       <button type="button" class="icon-btn" data-diet="close" aria-label="${L2('Close', 'Zavřít')}">✕</button></div>`;
   if (!dietView) {
     return `<div class="form diet-sheet no-tr">${head(L2('Choose your diet', 'Vyber si stravování'))}
@@ -275,10 +274,3 @@ Object.assign(actions, {
   'diet-view': d => openDiets(d.id || nut().diet || 'balanced'),
   'diet-find': d => findFood(foodDate, d.q),
 });
-
-// Calculated targets follow the chosen diet too.
-const calcTargetsBase = calcTargets;
-calcTargets = p => { // eslint-disable-line no-func-assign
-  const base = calcTargetsBase(p);
-  return { ...base, ...dietMacros(currentDiet(), base.kcal, p.weight, p.goal) };
-};

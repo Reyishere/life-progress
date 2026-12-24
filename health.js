@@ -186,7 +186,7 @@ const hcAppName = id => HC_APPS[id] || id.split('.').slice(-2).join('.');
 function hcTodayHtml(t) {
   const src = Object.entries(t.src || {}).sort((a, b) => b[1] - a[1]);
   return `<div class="hc-steps small"><b>${L2('Steps today', 'Kroky dnes')}</b>
-    ${src.map(([id, v]) => `<span class="row" style="gap:8px"><span>${esc(hcAppName(id))}</span><span class="spacer"></span><b class="num">${Math.round(v).toLocaleString()}</b></span>`).join('') || `<span class="muted">${L2('No step records yet today.', 'Dnes zatím žádné záznamy kroků.')}</span>`}
+    ${src.map(([id, v]) => `<span class="row" style="gap:8px"><span>${esc(hcAppName(id))}</span><span class="spacer"></span><b class="num">${fmtKcal(v)}</b></span>`).join('') || `<span class="muted">${L2('No step records yet today.', 'Dnes zatím žádné záznamy kroků.')}</span>`}
     <span class="muted">${L2(`Samsung Health passes new steps on every so often, so open Samsung Health, then Sync now, to get the latest.`, `Samsung Health předává nové kroky jen občas: otevři Samsung Health a pak dej Synchronizovat.`)}</span></div>`;
 }
 const hcSub = () => {

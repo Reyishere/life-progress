@@ -43,6 +43,8 @@ const fmtUsd = v => v < 0.01 ? (v === 0 ? '$0.00' : '< $0.01') : '$' + v.toFixed
 /* ---------- Data summary sent to the coach ---------- */
 const stripHtml = s => String(s).replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 
+// Other files push a function here: it returns lines about its part of the app (or nothing).
+const SNAPSHOT_PARTS = [];
 function buildSnapshot() {
   const cfg = aiCfg();
   const today = dkey();
@@ -107,6 +109,8 @@ function buildSnapshot() {
 
   if (typeof nutritionSnapshot === 'function') L.push(...nutritionSnapshot());
   if (typeof activitySnapshot === 'function') L.push(...activitySnapshot());
+
+  for (const part of SNAPSHOT_PARTS) { const lines = part(); if (lines?.length) L.push('', ...lines); }
 
   if (cfg.includeJournal) {
     const js = Object.keys(state.journal).filter(k => (state.journal[k].text || '').trim()).sort().slice(-14);
@@ -286,14 +290,6 @@ function coachState() {
   return state.coach;
 }
 
-const STARTERS = [
-  ['📋', 'Review my last week', 'Review my last week. What went well, what didn’t, and what should I change next week?'],
-  ['🎯', 'What should I focus on?', 'Looking at all my data, what are the 2–3 most important things for me to focus on right now, and why?'],
-  ['😊', 'What affects my mood?', 'What seems to affect my mood the most, based on my habits, goals and check-ins? What could I do about it?'],
-  ['🧗', 'Rescue a lagging goal', 'Which of my goals is most at risk? Help me make a realistic plan to get it back on track.'],
-  ['🌱', 'Suggest a new habit', 'Suggest one small new habit for my weakest life area, and explain exactly how to start it this week.'],
-];
-
 async function sendToCoach(text) {
   text = text.trim();
   if (!text || coachPending) return;
@@ -420,7 +416,11 @@ function coachSettings() {
 }
 
 /* ---------- Coach memory ---------- */
+// Everything the coach should remember: facts you pinned, patterns in your data (coachx.js) and notes from chats.
 function memoryText() {
+  return [pinnedFactsText(), learnedText(), chatNotesText()].filter(Boolean).join('\n\n');
+}
+function chatNotesText() {
   const m = state.coachMemory || [];
   if (!m.length) return '';
   return '# What you remember from earlier conversations\n' + m.slice(-20).map(x => `- (${x.date}) ${x.text}`).join('\n')
@@ -537,33 +537,6 @@ function reportDue() {
   const ym = prevYm(ymOf(dkey())), s = monthStats(ym);
   return !state.reports[ym] && s && (s.moodN >= 5 || s.foodDays >= 5 || s.habitRate != null) ? ym : null;
 }
-views.report = () => {
-  const months = reportMonths();
-  if (!reportMonth || !months.includes(reportMonth)) reportMonth = months.find(m => state.reports[m]) || (new Date().getDate() <= 7 && months[1]) || months[0] || ymOf(dkey());
-  const ym = reportMonth, r = state.reports[ym], s = monthStats(ym), busy = reportBusy === ym;
-  const tile = (label, value) => `<div class="tile"><span class="tile-label">${label}</span><span class="tile-value">${value}</span></div>`;
-  return `
-  <div class="page-head">
-    <div><h1>Monthly report</h1><p>Your month in review, written by your AI coach.</p></div>
-    <select id="report-month" style="width:auto">${(months.length ? months : [ym]).map(m => `<option value="${m}" ${m === ym ? 'selected' : ''}>${monthLabel(m)}${state.reports[m] ? ' ✓' : ''}</option>`).join('')}</select>
-  </div>
-  ${s ? `<div class="tiles">
-    ${tile('Habits', s.habitRate != null ? Math.round(s.habitRate * 100) + '%' : '–')}
-    ${tile('Mood', s.mood ? round(s.mood) : '–')}
-    ${tile('Sleep', s.sleep ? fmtHM(s.sleep) : '–')}
-    ${tile('Calories', s.kcal ? fmtKcal(s.kcal) : '–')}
-  </div>` : ''}
-  <div class="card">
-    ${busy ? `<div class="md" id="report-live">${renderMd(reportText) || skeletonBlock(4)}</div>`
-      : r ? `<div class="md">${renderMd(r.text)}</div>
-          <div class="row" style="margin-top:12px"><span class="small muted">Written ${fmtDate(r.date)}</span><span class="spacer"></span><button class="btn sm" data-action="report-gen" data-id="${ym}">↻ Rewrite</button></div>`
-      : getKey() ? `<div class="empty">No report for ${monthLabel(ym)} yet.<br><button class="btn primary" data-action="report-gen" data-id="${ym}" style="margin-top:10px">✦ Write my report</button><p class="small muted">Costs about as much as one or two coach messages.</p></div>`
-      : `<div class="empty">Monthly reports use the AI Coach. <a href="#coach">Set it up</a> first.</div>`}
-  </div>`;
-};
-views.report.after = () => {
-  $('#report-month')?.addEventListener('change', e => { reportMonth = e.target.value; render(); });
-};
 
 /* ---------- Coach page ---------- */
 // Home screen (orb, today line, shortcut tiles) when no chat is open; ☰ opens the sidebar with saved chats.
@@ -571,10 +544,10 @@ views.report.after = () => {
 // to the sidebar and the next visit starts on the home screen.
 let coachMenu = false;
 const COACH_TILES = [
-  ['🍽', 'What should I eat today?', 'Co mám dnes jíst?', 'Based on what I have eaten today, my targets and my training, what should I eat for the rest of today? Give me 2–3 concrete options.', 'Podle toho, co jsem dnes snědl, mých cílů a tréninku: co mám jíst zbytek dne? Dej mi 2–3 konkrétní možnosti.'],
-  ['📋', 'Review my week', 'Zhodnoť můj týden', 'Review my last week. What went well, what didn’t, and what should I change next week?', 'Zhodnoť můj poslední týden. Co se povedlo, co ne a co mám příští týden změnit?'],
-  ['🎯', 'Change my calorie goal', 'Změnit cíl kalorií', null, null],
-  ['😊', 'What affects my mood?', 'Co ovlivňuje moji náladu?', 'What seems to affect my mood the most, based on my habits, goals and check-ins? What could I do about it?', 'Co podle mých návyků, cílů a záznamů nejvíc ovlivňuje moji náladu? Co s tím můžu dělat?'],
+  [['utensils', '#ff8a3d'], 'What should I eat today?', 'Co mám dnes jíst?', 'Based on what I have eaten today, my targets and my training, what should I eat for the rest of today? Give me 2–3 concrete options.', 'Podle toho, co jsem dnes snědl, mých cílů a tréninku: co mám jíst zbytek dne? Dej mi 2–3 konkrétní možnosti.'],
+  [['clipboard', '#a3ff5e'], 'Review my week', 'Zhodnoť můj týden', 'Review my last week. What went well, what didn’t, and what should I change next week?', 'Zhodnoť můj poslední týden. Co se povedlo, co ne a co mám příští týden změnit?'],
+  [['target', '#ffb341'], 'Change my calorie goal', 'Změnit cíl kalorií', null, null],
+  [['smile', '#8b87f7'], 'What affects my mood?', 'Co ovlivňuje moji náladu?', 'What seems to affect my mood the most, based on my habits, goals and check-ins? What could I do about it?', 'Co podle mých návyků, cílů a záznamů nejvíc ovlivňuje moji náladu? Co s tím můžu dělat?'],
 ];
 function coachChatTitle(msgs) {
   const t = String(msgs.find(m => m.role === 'user')?.content || '').replace(/\s+/g, ' ').trim();
@@ -647,7 +620,7 @@ function coachDrawer() {
     <div class="cd-list">${list || `<p class="small muted" style="margin:8px 4px">${L2('Your chats are saved here when you close the app or start a new one.', 'Tvoje chaty se sem uloží, když zavřeš aplikaci nebo začneš nový.')}</p>`}</div>
     <div class="cd-sec">${L2('More', 'Další')}</div>
     <a class="cd-link" href="#report" data-action="coach-menu-go">📅 ${L2('Monthly reports', 'Měsíční reporty')}</a>
-    <button type="button" class="cd-link" data-action="coach-settings">🧠 ${L2('What the coach remembers', 'Co si kouč pamatuje')} <span class="muted">${state.coachMemory.length}</span></button>
+    <button type="button" class="cd-link" data-action="cx-mem">🧠 ${L2('What the coach remembers', 'Co si kouč pamatuje')} <span class="muted">${state.coachMemory.length}</span></button>
     <button type="button" class="cd-link" data-action="coach-settings">⚙ ${L2('Coach settings', 'Nastavení kouče')}</button>
   </aside>`;
 }
@@ -693,7 +666,7 @@ views.coach = () => {
     const last = (state.coachChats || [])[0];
     home = `<div class="coach-home no-tr">
       <div class="ch-hero"><div class="ch-orb">✦</div><h2>${L2('What’s on your mind?', 'S čím ti pomůžu?')}</h2><div class="ch-today">${bits}</div></div>
-      <div class="ch-tiles">${COACH_TILES.map(([ic, en, cs], i) => `<button type="button" class="ch-tile" data-action="coach-tile" data-id="${i}"><span class="ct-ic" style="--c:${['#ff8a3d', '#a3ff5e', '#ffb341', '#8b87f7'][i]}">${ic}</span>${L2(en, cs)}</button>`).join('')}</div>
+      <div class="ch-tiles">${COACH_TILES.map(([ic, en, cs], i) => `<button type="button" class="ch-tile" data-action="coach-tile" data-id="${i}">${icBubble(...ic, 'sm')}${L2(en, cs)}</button>`).join('')}</div>
       ${last ? `<button type="button" class="ch-cont" data-action="coach-open" data-id="${last.id}"><span>💬</span><span class="cc-t">${L2('Continue', 'Pokračovat')}: <b>${esc(last.title || coachChatTitle(last.messages))}</b></span>${icon('right', 'chev')}</button>` : ''}
     </div>`;
   }

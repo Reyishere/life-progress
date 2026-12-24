@@ -71,47 +71,24 @@ function logParsedWorkout(p) {
   toast(`🏋️ ${exName(p.id)} ${p.sets}×${p.reps}${p.kg ? ` · ${String(p.kg).replace('.', LANG === 'cs' ? ',' : '.')} kg` : ''} ✓`);
 }
 async function voiceLog(kind = 'any') {
-  const text = (await listen(kind === 'workout' ? L2('Say the exercise, e.g. squat 3 by 8 at 85 kilos', 'Řekni cvik, např. dřep 3krát 8 na 85 kilo') : L2('Say what you ate, or an exercise', 'Řekni, co jsi snědl, nebo cvik'))).trim();
+  if ($('#modal').open) $('#modal').close();
+  const text = (await listen(kind === 'workout' ? L2('Say the exercise, e.g. squat 3 by 8 at 85 kilos', 'Řekni cvik, např. dřep 3krát 8 na 85 kilo') : L2('Say what you ate, or an exercise', 'Řekni jídlo nebo cvik'))).trim();
   if (!text) return;
   const w = state.training ? parseWorkout(text) : null;
   if (w && kind !== 'food') { logParsedWorkout(w); return; }
   if (kind === 'workout') { toast(L2(`Didn’t catch an exercise in “${text}”`, `V „${text}“ jsem nepoznal cvik`)); return; }
+  // Food: with the coach connected it counts what you said, otherwise it searches for it.
   foodDate = dkey();
-  openAddSheet(dkey(), defaultMeal());
-  if (getKey()) { addCtx.tab = 'ai'; addCtx.aiText = text; renderAdd(); setTimeout(() => runEstimate(), 50); }
-  else { addCtx.tab = 'mine'; addCtx.q = text; renderAdd(); }
+  openAddFood(dkey(), defaultMeal());
+  const c = addCtx;
+  if (getKey()) { c.tab = 'ai'; c.aiText = text; renderAdd(); runEstimate(); return; }
+  c.tab = 'mine'; c.q = text; renderAdd();
+  if (!$('#fa-list [data-fa=pick], #fa-list [data-fa=meal]')) { c.tab = 'search'; c.sq = text; renderAdd(); runSearch(); }
 }
 actions['voice-log'] = d => voiceLog(d?.id || 'any');
 
-// A 🎤 button in workout mode, on Today's quick row (5th button only in the app) and in the + menu's Describe tab.
-{
-  const base = views.workout;
-  views.workout = () => {
-    const html = base();
-    if (!tr2().active || woFinish) return html;
-    return html.replace('<div class="row wo-tools">', `<div class="row wo-tools"><button class="chip-btn" data-action="voice-log" data-id="workout">🎤 ${L2('Say it', 'Řekni')}</button>`);
-  };
-  Object.assign(views.workout, base);
-}
-{
-  const base = tabBody;
-  tabBody = function () {
-    const html = base();
-    if (addCtx?.tab !== 'ai' || !getKey()) return html;
-    return html.replace('<div><button type="button" class="btn primary" data-fa="estimate"', `<div class="row" style="gap:8px"><button type="button" class="btn" data-action="voice-fill">🎤 ${L2('Say it', 'Řekni')}</button><button type="button" class="btn primary" data-fa="estimate"`);
-  };
-}
-actions['voice-fill'] = async () => { const t = (await listen(L2('Say what you ate', 'Řekni, co jsi snědl'))).trim(); if (!t || !addCtx) return; addCtx.aiText = t; renderAdd(); setTimeout(() => runEstimate(), 50); };
-
-/* ---------- Spoken cues with the phone's own voice ---------- */
-{
-  const base = say;
-  say = function (text) {
-    if (!fmx() || tr2().voice === false) return base(text);
-    navigator.vibrate?.([120, 60, 120]);
-    fcall('speak', { text, lang: qLang() }).catch(() => base(text));
-  };
-}
+// "Say it" next to the Describe box fills the box with what you said and counts it.
+actions['voice-fill'] = async () => { const t = (await listen(L2('Say what you ate', 'Řekni, co bylo k jídlu'))).trim(); if (!t || !addCtx) return; addCtx.aiText = t; renderAdd(); runEstimate(); };
 
 /* ---------- Home screen widget ---------- */
 function widgetPng() {
@@ -147,10 +124,6 @@ function widgetSoon(ms = 1500) {
   clearTimeout(widgetT);
   widgetT = setTimeout(() => { try { fcall('updateWidget', { png: widgetPng() }).catch(() => {}); } catch (e) { console.warn('Widget update failed: ' + e.message); } }, ms);
 }
-{
-  const base = commit;
-  commit = function (...a) { const r = base.apply(this, a); widgetSoon(); return r; };
-}
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') widgetSoon(0); else { widgetSoon(800); takeLaunch(); } });
 document.addEventListener('DOMContentLoaded', () => setTimeout(() => { widgetSoon(0); takeLaunch(); }, 1500));
 
@@ -164,7 +137,8 @@ async function takeLaunch() {
   if (!fmx()) return;
   try { const r = await fcall('takeLaunchAction'); if (r?.action && r.action !== 'open') launchAction(r.action); } catch {}
 }
-if (NATIVE) document.addEventListener('DOMContentLoaded', () => { try { window.Capacitor.Plugins.Formator?.addListener('launchAction', e => { fcall('takeLaunchAction').catch(() => {}); if (e?.action && e.action !== 'open') launchAction(e.action); }); } catch {} });
+// The action waits in the app until it is taken once, so a tap never counts twice (coming back to the app asks for it too).
+if (NATIVE) document.addEventListener('DOMContentLoaded', () => { try { window.Capacitor.Plugins.Formator?.addListener('launchAction', () => takeLaunch()); } catch {} });
 
 /* ---------- Notification buttons ---------- */
 const WATER_IDS = [6200, 6201, 6202];
@@ -193,22 +167,6 @@ async function waterReminders(ask = false) {
       schedule: { on: { hour: h, minute: m }, allowWhileIdle: true }, actionTypeId: 'water', smallIcon: 'ic_stat_logo', iconColor: '#3DD9FF', extra: { quick: 'water' } })) });
   } catch (e) { console.warn('Water reminders failed: ' + e.message); }
 }
-if (typeof suppReminders === 'function') {
-  // Supplement reminders get a "Taken" button.
-  suppReminders = async function () {
-    const ln = LN();
-    if (!ln) return;
-    try {
-      await ln.cancel({ notifications: Array.from({ length: 10 }, (_, i) => ({ id: 6100 + i })) });
-      const list = mp().supps.filter(s => s.time).slice(0, 10).map((s, i) => { const [h, m] = s.time.split(':').map(Number); return { id: 6100 + i, title: `💊 ${s.name}`, body: s.dose || L2('Time for your supplement', 'Čas na doplněk'), schedule: { on: { hour: h, minute: m }, allowWhileIdle: true }, actionTypeId: 'supp', smallIcon: 'ic_stat_logo', iconColor: '#A3FF5E', extra: { supp: s.id } }; });
-      if (!list.length) return;
-      const p = await ln.checkPermissions();
-      if (p.display !== 'granted' && (await ln.requestPermissions()).display !== 'granted') return;
-      await quickActionTypes();
-      await ln.schedule({ notifications: list });
-    } catch (e) { console.warn('Supplement reminders failed: ' + e.message); }
-  };
-}
 if (LN()) {
   LN().addListener('localNotificationActionPerformed', a => {
     const id = a?.actionId, ex = a?.notification?.extra || {};
@@ -223,30 +181,4 @@ actions['water-remind'] = async () => {
   await waterReminders(true);
   toast(waterRemindOn() ? L2('Water reminders at 10:30, 14:30 and 18:30', 'Připomínky vody v 10:30, 14:30 a 18:30') : L2('Water reminders off', 'Připomínky vody vypnuté'));
 };
-{
-  const base = views.settings;
-  views.settings = () => {
-    const html = base();
-    const rows = (NATIVE ? setRow({ c: '#3dd9ff', ic: 'droplet', title: L2('Water reminders', 'Připomínky vody'), sub: waterRemindOn() ? L2('On · 10:30, 14:30, 18:30 with a +250 ml button', 'Zapnuto · 10:30, 14:30, 18:30 s tlačítkem +250 ml') : L2('Off', 'Vypnuto'), action: 'water-remind' }) : '')
-      + setRow({ c: '#f2f3f8', ic: 'sparkles', title: L2('Voice logging', 'Hlasový zápis'), sub: L2('Say what you ate or an exercise', 'Řekni, co jsi snědl, nebo cvik'), action: 'voice-log' })
-      + (NATIVE ? setRow({ c: '#a3ff5e', ic: 'chart', title: L2('Home screen widget', 'Widget na plochu'), sub: fmx() ? L2('Hold your home screen → Widgets → Formator', 'Podrž plochu → Widgety → Formator') : L2('Needs the app update', 'Potřebuje aktualizaci aplikace'), action: 'widget-help' }) : '');
-    const i = html.indexOf('<button type="button" class="set-row');
-    return i < 0 ? html + rows : html.slice(0, i) + rows + html.slice(i);
-  };
-  Object.assign(views.settings, base);
-}
 actions['widget-help'] = () => toast(fmx() ? L2('Hold an empty spot on your home screen, tap Widgets, find Formator and drag it there.', 'Podrž prázdné místo na ploše, klepni na Widgety, najdi Formator a přetáhni ho.') : L2('Install the app update first (Update available on Today).', 'Nejdřív nainstaluj aktualizaci aplikace (Dostupná aktualizace na Dnes).'), 6000);
-
-// The + menu gets a "Say it" button above "Tell the coach".
-{
-  const base = openPlusSheet;
-  openPlusSheet = function () {
-    base();
-    const d = $('#modal'), c = d.open && $('.qa-coach', d);
-    if (c) c.insertAdjacentHTML('beforebegin', `<button type="button" class="qa-coach qa-voice" data-action="voice-log"><span class="qa-mic">🎤</span><span><b>${L2('Say it', 'Řekni to')}</b><span class="small muted">${L2('“Chicken with rice” or “squat 3×8 at 85”', '„Kuře s rýží“ nebo „dřep 3×8 na 85“')}</span></span>${icon('right', 'chev')}</button>`);
-  };
-}
-{
-  const base = voiceLog;
-  voiceLog = async function (kind) { const d = $('#modal'); if (d.open && d.dataset.qa) d.close(); return base(kind); };
-}

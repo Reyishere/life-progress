@@ -37,12 +37,16 @@ function streak(h) {
     while (wk >= first && met(wk)) { n++; wk = dkey(addDays(parseKey(wk), -7)); }
     return n;
   }
-  let d = new Date(), n = 0;
+  let d = new Date(), n = 0, frozen = null;
   if (!hDone(h, dkey(d))) d = addDays(d, -1); // today isn't over yet
   for (let guard = 0; guard < 3660; guard++) {
     const k = dkey(d);
     if (k < (h.created || '0000')) break;
-    if (hDue(h, k)) { if (hDone(h, k)) n++; else break; } // rest days don't break the streak
+    if (hDue(h, k)) { // rest days don't break the streak, and neither does one missed day a week (it just doesn't count)
+      if (hDone(h, k)) n++;
+      else if (n > 0 && (!frozen || daysBetween(k, frozen) >= 7)) frozen = k;
+      else break;
+    }
     d = addDays(d, -1);
   }
   return n;
@@ -64,7 +68,7 @@ function bestStreak(h) {
     if (hDone(h, k)) best = Math.max(best, ++cur);
     else if (k < today) cur = 0;
   }
-  return best;
+  return Math.max(best, streak(h)); // the current one, with its missed day forgiven, can be the longest
 }
 const streakText = h => { const n = streak(h); return hSched(h).type === 'weekly' ? `${n} wk` : `${n} d`; };
 
@@ -86,7 +90,6 @@ function habitRateIn(h, days) {
   const due = ds.filter(k => hDue(h, k));
   return due.length ? due.filter(k => hDone(h, k)).length / due.length : null;
 }
-const rate30 = h => habitRateIn(h, lastNDays(30)) ?? 0;
 // Share of the habits scheduled on day k that were done (weekly habits only count when done).
 function habitRateOn(k) {
   const hs = state.habits.filter(h => hDue(h, k) && (hSched(h).type !== 'weekly' || hDone(h, k)));
@@ -101,62 +104,8 @@ function allHabitsDone(k) {
 let justDoneHabit = null; // the row that was just completed gets a little "pop"
 
 /* ---------- Today row ---------- */
-function habitTodayRow(h, k) {
-  const t = hTarget(h), c = hCount(h, k), done = c >= t, s = streak(h), sc = hSched(h);
-  const pop = done && justDoneHabit === h.id ? ' pop' : '';
-  const sub = [
-    t > 1 ? `${c}/${t}${h.unit ? ' ' + esc(h.unit) : ''}` : '',
-    sc.type === 'weekly' ? `${weekCount(h, k)}/${sc.times} this week` : '',
-  ].filter(Boolean).join(' · ');
-  const streakHtml = s ? `<span class="hc-streak">${icon('flame')}${s}${sc.type === 'weekly' ? '<small>wk</small>' : ''}</span>` : '';
-  if (t > 1) {
-    const p = Math.min(1, c / t), r = 13, circ = 2 * Math.PI * r;
-    return `<div class="habit-check counted ${done ? 'on' : ''}${pop}">
-      <button class="hc-main" data-action="toggle-habit" data-id="${h.id}" data-date="${k}" data-inc="1" aria-label="Add one">
-        <span class="hc-box hc-ring">${done ? icon('check') : `<svg viewBox="0 0 30 30"><circle cx="15" cy="15" r="${r}" class="ring-bg" style="stroke-width:3"/><circle cx="15" cy="15" r="${r}" class="ring-fg" style="stroke:var(--c-habit);stroke-width:3" stroke-dasharray="${(circ * p).toFixed(1)} ${circ.toFixed(1)}" transform="rotate(-90 15 15)"/></svg><b>${c}</b>`}</span>
-        <span class="hc-name"><span class="no-tr">${esc(h.name)}</span>${sub ? `<small>${sub}</small>` : ''}</span>
-      </button>
-      ${c > 0 ? `<button class="icon-btn hc-minus" data-action="toggle-habit" data-id="${h.id}" data-date="${k}" data-dec="1" aria-label="Remove one">−</button>` : ''}
-      ${streakHtml}
-    </div>`;
-  }
-  return `<button class="habit-check ${done ? 'on' : ''}${pop}" data-action="toggle-habit" data-id="${h.id}" data-date="${k}" aria-pressed="${done}">
-    <span class="hc-box">${done ? icon('check') : ''}</span>
-    <span class="hc-name"><span class="no-tr">${esc(h.name)}</span>${sub ? `<small>${sub}</small>` : ''}</span>
-    ${streakHtml}
-  </button>`;
-}
 
 /* ---------- Habits page ---------- */
-views.habits = () => {
-  const today = dkey(), days = lastNDays(14);
-  const head = `<div class="days">${days.map(k => `<span class="day-head">${parseKey(k).toLocaleDateString(undefined, { weekday: 'narrow' })}<br>${parseKey(k).getDate()}</span>`).join('')}</div>`;
-  return `
-  <div class="page-head">
-    <div><h1>Habits</h1><p>Small actions compound. Tap a square to check off a day; tap a name to edit.</p></div>
-    <button class="btn primary" data-action="add-habit">${icon('plus')} New habit</button>
-  </div>
-  ${state.habits.length ? `<div class="card">
-    <div class="habit-row" style="padding-top:0"><span class="muted small">Habit</span>${head}<span class="muted small streak">Streak</span></div>
-    ${state.habits.map(h => {
-      const a = areaOf(h.areaId), t = hTarget(h);
-      return `<div class="habit-row">
-        <button class="habit-name" data-action="edit-habit" data-id="${h.id}">
-          <b>${h.icon ? `<span class="hn-ic">${esc(h.icon)}</span>` : ''}${esc(h.name)}</b>
-          <span class="small muted">${scheduleText(h)} · ${Math.round(rate30(h) * 100)}% · best ${bestStreak(h)}${h.reminder ? ` · ⏰ ${esc(h.reminder)}` : ''}</span>
-        </button>
-        <div class="days">${days.map(k => {
-          const c = hCount(h, k), done = c >= t, due = hDue(h, k) || done;
-          const cls = done ? 'on' : c > 0 ? 'part' : !due ? 'rest' : '';
-          return `<button class="day ${cls} ${k === today ? 'today' : ''}" style="${done ? `background:${!h.areaId || a.id === 'general' ? 'var(--accent)' : esc(a.color)}` : ''}" title="${fmtDate(k, { weekday: 'short', month: 'short', day: 'numeric' })}${t > 1 ? `: ${c}/${t}` : ''}${!due ? ' (rest day)' : ''}" data-action="toggle-habit" data-id="${h.id}" data-date="${k}">${done ? '✓' : c > 0 ? c : !due ? '·' : ''}</button>`;
-        }).join('')}</div>
-        <div class="streak">🔥 <b>${streak(h)}</b> ${hSched(h).type === 'weekly' ? 'wk' : streak(h) === 1 ? 'day' : 'days'}</div>
-      </div>`;
-    }).join('')}
-  </div>` : `<div class="card">${emptyState({ emoji: '🌱', title: 'No habits yet', text: 'No habits yet. Ideas: “Drink water” (8 glasses), “Read 20 pages”, “Gym” (3× per week), “No phone after 22:00”.', action: 'add-habit', label: 'Add your first habit' })}</div>`}
-
-  ${remindersCard()}`;
-};
 
 /* ---------- Habit form ---------- */
 function habitForm(h) {
@@ -234,7 +183,7 @@ function gcalLink({ title, details, time, days }) {
 function reminderSheet({ title, time, days, details }) {
   const d = $('#modal');
   d.innerHTML = `<div class="form">
-    <h2>⏰ ${esc(title)}</h2>
+    <h2>${esc(title)}</h2>
     <p class="small" style="margin:0">${time}${days?.length && days.length < 7 ? ' on ' + days.map(i => WEEKDAYS_SHORT[i]).join(', ') : ' every day'}. This opens Google Calendar with a repeating event ready. Tap <b>Save</b> there.</p>
     <p class="small muted" style="margin:0">Tip: in Google Calendar set the notification to “At time of event”. Delete the event there anytime to stop the reminder.</p>
     <div class="form-actions">
@@ -258,7 +207,7 @@ const REMINDER_PRESETS = [
 function remindersCard() {
   const withRem = state.habits.filter(h => h.reminder);
   return `<div class="card stack" style="margin-top:16px">
-    <div class="card-head" style="margin:0"><h2>⏰ Reminders</h2><button class="btn sm" data-action="rem-custom">${icon('plus')} Custom</button></div>
+    <div class="card-head" style="margin:0"><h2>Reminders</h2><button class="btn sm" data-action="rem-custom">${icon('plus')} Custom</button></div>
     <p class="small muted" style="margin:0">Reminders are added to your <b>Google Calendar</b> as repeating events, so your phone notifies you reliably even when the app is closed.</p>
     <div class="rem-list">
       ${REMINDER_PRESETS.map((r, i) => `<button class="rem-item" data-action="rem-preset" data-id="${i}"><span><b>${r.title}</b><br><span class="small muted">${r.time}${r.days ? ' · Sundays' : ' · daily'}</span></span>${icon('plus')}</button>`).join('')}

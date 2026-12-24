@@ -235,10 +235,7 @@ function poseDates(pose) { return photoDates().filter(d => photoAt(d, pose)); }
 
 views.photos = () => {
   const ps = photos();
-  const head = `<div class="page-head">
-    <div><h1>Physique</h1><p>Progress photos show changes the scale can’t. They stay on this device only.</p></div>
-    <button class="btn primary" data-action="ph-add">📸 Add photos</button>
-  </div>`;
+  const head = p2Head('Physique', p2Add('ph-add', L2('Add photos', 'Přidat fotky')));
   const tips = `<div class="card"><div class="card-head"><h2>Tips for comparable photos</h2></div>
     <ul class="tips small">
       <li><b>Same conditions:</b> same place, same light, same time of day (best: morning, before eating).</li>
@@ -246,7 +243,7 @@ views.photos = () => {
       <li><b>Same pose:</b> relaxed, arms slightly away from your body; then the same with flexed muscles if you like.</li>
       <li><b>Every 2–4 weeks</b> is enough: changes are hard to see day to day.</li>
     </ul></div>`;
-  if (!ps.length) return head + `<div class="card" style="margin-bottom:16px">${emptyState({ emoji: '📸', title: 'No photos yet', text: 'No photos yet. Take your first front, side and back photos today. In a few weeks you’ll be glad you did.', action: 'ph-add', label: 'Take photos' })}</div>` + tips;
+  if (!ps.length) return head + photoWeightCard() + `<div class="card" style="margin-bottom:16px">${emptyState({ emoji: '📸', title: 'No photos yet', text: 'No photos yet. Take your first front, side and back photos today. In a few weeks you’ll be glad you did.', action: 'ph-add', label: 'Take photos' })}</div>` + tips;
 
   // comparison defaults
   const posesWith = POSES.filter(([id]) => poseDates(id).length);
@@ -285,7 +282,7 @@ views.photos = () => {
       </div>`;
 
   const sessions = photoDates().reverse();
-  return head + `
+  return head + photoWeightCard() + `
   <div class="card stack" style="margin-bottom:16px">
     <div class="card-head" style="margin:0"><h2>Compare</h2>
       ${ds.length >= 2 ? `<div class="tabs" style="margin:0"><button class="tab ${cmp.mode === 'side' ? 'active' : ''}" data-action="ph-mode" data-id="side">Side by side</button><button class="tab ${cmp.mode === 'slider' ? 'active' : ''}" data-action="ph-mode" data-id="slider">Slider</button></div>` : ''}</div>

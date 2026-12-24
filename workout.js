@@ -104,22 +104,40 @@ function buildProgram(P) {
   return { ...P, created: dkey(), sessions: SPLITS[P.days].map(k => buildSession(k, P)) };
 }
 
+// Changing the program keeps its start, the muscle/strength focus and the exercises you swapped (when they still fit your equipment).
+function keepProgramChoices(old, P) {
+  P.created = old.created;
+  const plain = buildProgram(old), eqs = woEquip(P);
+  old.sessions.forEach((s, si) => s.slots.forEach((sl, j) => {
+    const first = plain.sessions[si]?.slots[j];
+    if (!first || first.pat !== sl.pat || first.ex === sl.ex || !exEq(sl.ex, eqs)) return; // not swapped, or no longer possible
+    P.sessions.filter(x => x.key === s.key).forEach(x => { const y = x.slots.find(z => z.pat === sl.pat && z.ex === first.ex) || x.slots.find(z => z.pat === sl.pat); if (y && !x.slots.some(z => z.ex === sl.ex)) y.ex = sl.ex; });
+  }));
+  if (old.focus) { P.focus = old.focus; applyFocus(P); }
+}
+
 /* ---------- State ---------- */
 const tr2 = () => { state.training ||= { prog: null, next: 0, logs: {}, last: {}, best: {}, run: null, voice: true, active: null }; return state.training; };
 const progWeek = () => { const p = tr2().prog; return p ? Math.floor(daysBetween(p.created, dkey()) / 7) + 1 : 0; };
 const isDeload = () => progWeek() > 0 && progWeek() % 6 === 0;
 const nextSession = () => { const T = tr2(); return T.prog ? T.prog.sessions[T.next % T.prog.sessions.length] : null; };
-const doneToday = k => (tr2().logs[k] || []).length > 0;
 const e1rm = (kg, reps) => kg * (1 + Math.min(reps, 12) / 30);
 const woNum = v => String(round(v, 2)).replace('.', LANG === 'cs' ? ',' : '.');
 
-// Put the program's days into your usual week, so calories follow the training days.
+// Put the program's days into your usual week, so calories follow the training days. Weeks you planned yourself
+// (this one and later) follow too. A session that stays on its day keeps its place, so days already ticked off stay right.
 function syncWeek(P) {
-  const n = nut(), p = n.profile || (n.profile = {}), w = p.week || { days: [[], [], [], [], [], [], []], life: state.trainer?.life || 'light', sessions: [] };
-  w.days = Array.from({ length: 7 }, (_, i) => (w.days?.[i] || []).filter(s => s.a !== 'gym' && !(s.a === 'run' && s.prog)));
-  P.weekdays.forEach(i => w.days[i].push({ a: 'gym', min: P.minutes, lv: 1 }));
-  if (tr2().run?.on) tr2().run.days.forEach(i => w.days[i].push({ a: 'run', min: runPlanMin(), lv: 0, prog: 1 }));
+  const n = nut(), p = n.profile || (n.profile = {}), w = p.week || { days: null, life: state.trainer?.life || 'light', sessions: [] }, run = tr2().run?.on ? tr2().run.days : [];
+  const put = (day, mine, on, s) => { const i = day.findIndex(mine); if (on && i >= 0) Object.assign(day[i], s); else if (on) day.push(s); else if (i >= 0) day.splice(i, 1); };
+  const fit = days => Array.from({ length: 7 }, (_, i) => {
+    const day = (days?.[i] || []).map(s => ({ ...s }));
+    put(day, s => s.a === 'gym', P.weekdays.includes(i), { a: 'gym', min: P.minutes, lv: 1 });
+    put(day, s => s.a === 'run' && s.prog, run.includes(i), { a: 'run', min: runPlanMin(), lv: 0, prog: 1 });
+    return day;
+  });
+  w.days = fit(w.days);
   p.week = w;
+  for (const [wk, W] of Object.entries(state.weeks || {})) if (wk >= weekStart() && W.training) W.training = fit(W.training);
 }
 
 /* ---------- Progression ---------- */
@@ -142,7 +160,7 @@ function suggest(slot) {
   }
   let sets = slot.sets;
   if (isDeload()) { sets = Math.max(1, sets - 1); if (kg) kg = Math.round(kg * 0.9 / (step || 1)) * (step || 1); note = L2('Deload week: lighter and one set less, so you recover and come back stronger.', 'Odlehčovací týden: lehčí a o sérii méně, abys zregeneroval a vrátil se silnější.'); dir = 0; }
-  return { kg, reps, sets, note, dir };
+  return easeSuggestion({ kg, reps, sets, note, dir }, slot); // readiness, sore spots, sickness (recovery.js)
 }
 // Plates on each side of a 20 kg bar.
 function plates(kg) {
@@ -162,6 +180,7 @@ function beep(ms = 180, f = 880) {
 function say(text) {
   navigator.vibrate?.([120, 60, 120]);
   if (tr2().voice === false) return;
+  if (fmx()) { fcall('speak', { text, lang: qLang() }).catch(() => beep()); return; } // the Android app: the phone's own voice
   try {
     if (!window.speechSynthesis) { beep(); return; }
     speechSynthesis.cancel();
@@ -169,8 +188,22 @@ function say(text) {
     speechSynthesis.speak(u);
   } catch { beep(); }
 }
-let wakeLock = null;
-const keepAwake = async on => { try { if (on && !wakeLock) wakeLock = await navigator.wakeLock?.request('screen'); else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; } } catch {} };
+// The screen stays on while a workout, stretching, run or breathing page is open. Android drops the lock when you leave
+// the app, so it is asked for again when you come back.
+let wakeLock = null, wakeWant = false;
+async function keepAwake(on) {
+  wakeWant = on;
+  try {
+    if (!on) { const l = wakeLock; wakeLock = null; await l?.release(); return; }
+    if (wakeLock) return;
+    const l = await navigator.wakeLock?.request('screen');
+    if (!l) return;
+    if (!wakeWant || wakeLock) { l.release(); return; } // you left meanwhile
+    wakeLock = l; l.addEventListener('release', () => { if (wakeLock === l) wakeLock = null; });
+  } catch { /* not allowed right now */ }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && wakeWant) keepAwake(true); });
+window.addEventListener('hashchange', () => { if (wakeWant && !['workout', 'play', 'run', 'breathe'].includes(route())) keepAwake(false); });
 
 /* ---------- Program page ---------- */
 let progEdit = null;
@@ -219,19 +252,21 @@ views.program = () => {
   const sched = WKD.map((_, i) => { const lift = P.weekdays.includes(i), run = T.run?.on && T.run.days.includes(i); return `<div class="wo-sd ${lift || run ? 'on' : ''}"><span>${wdShort(i)}</span><i>${lift ? '🏋️' : run ? '🏃' : '·'}</i></div>`; }).join('');
   return `<div class="no-tr">${p2Head(L2('Training', 'Trénink'), `<button class="chip-btn" data-action="pg-edit">${icon('edit')} ${L2('Change', 'Změnit')}</button>`)}
   <div class="card wo-next">
-    <div class="row" style="flex-wrap:nowrap;gap:10px"><span class="wo-ni">🏋️</span><div style="flex:1;min-width:0"><span class="small muted">${L2('Next workout', 'Další trénink')} · ${L2('week', 'týden')} ${wk}${isDeload() ? ` · <b style="color:var(--cy, #3dd9ff)">${L2('deload', 'odlehčení')}</b>` : ''}</span><b class="wo-nn">${L2(...ns.name)}</b><span class="small muted">${ns.slots.length} ${L2('exercises', 'cviků')} · ~${P.minutes} min</span></div></div>
+    <div class="row" style="flex-wrap:nowrap;gap:10px">${icBubble('barbell', '#ff8a3d')}<div style="flex:1;min-width:0"><span class="small muted">${L2('Next workout', 'Další trénink')} · ${L2('week', 'týden')} ${wk}${isDeload() ? ` · <b style="color:var(--cy, #3dd9ff)">${L2('deload', 'odlehčení')}</b>` : ''}</span><b class="wo-nn">${L2(...ns.name)}</b><span class="small muted">${ns.slots.length} ${L2('exercises', 'cviků')} · ~${P.minutes} min</span></div></div>
     <button class="btn primary wo-go" data-action="wo-start">${T.active ? L2('Continue workout', 'Pokračovat v tréninku') : L2('Start workout', 'Začít trénink')}</button>
   </div>
   <div class="card wo-week"><div class="wo-sched">${sched}</div>
-    <p class="small muted" style="margin:8px 0 0">${L2(`Week ${wk} of 6 · every 6th week is lighter so you recover.`, `Týden ${wk % 6 || 6} ze 6 · každý 6. týden je lehčí, abys zregeneroval.`)}</p></div>
+    <p class="small muted" style="margin:8px 0 0">${L2(`Week ${wk % 6 || 6} of 6 · every 6th week is lighter so you recover.`, `Týden ${wk % 6 || 6} ze 6 · každý 6. týden je lehčí, abys zregeneroval.`)}</p></div>
   ${T.run?.on ? runCard() : ''}
+  ${smartCard()}
   <div class="set-h p2-sec">${L2('Your workouts', 'Tvoje tréninky')}</div>
   ${P.sessions.map((s, si) => `<details class="card fold wo-sess" ${si === T.next % P.sessions.length ? 'open' : ''}><summary><h2>${L2(...s.name)}</h2>${si === T.next % P.sessions.length ? `<span class="small" style="color:var(--accent)">${L2('next', 'další')}</span>` : ''}<span class="spacer"></span>${icon('right', 'chev')}</summary>
     <div class="fold-body">${s.slots.map((sl, j) => { const L = T.last[sl.ex]; return `<button type="button" class="wo-exr" data-action="ex-info" data-s="${si}" data-j="${j}"><span><b>${exName(sl.ex)}</b><small class="muted">${sl.sets}× ${sl.lo}–${sl.hi}${EX[sl.ex][7] ? ' s' : ''} · ${L2(...MUSCLE[EX[sl.ex][2]])}</small></span><span class="small muted num">${L?.kg ? woNum(L.kg) + ' kg' : ''}</span>${icon('right', 'chev')}</button>`; }).join('')}</div></details>`).join('')}
   <div class="set-h p2-sec">${L2('Stretching', 'Protažení')}</div>
-  <a class="card wo-link" href="#stretch"><span class="wo-ni" style="background:rgba(139,135,247,.14)">🧘</span><span style="flex:1"><b>${L2('Stretching and mobility', 'Protažení a mobilita')}</b><br><span class="small muted">${L2('Routines for posture, hips, back and before bed', 'Sestavy na držení těla, kyčle, záda a před spaním')}</span></span>${icon('right', 'chev')}</a>
+  ${linkCard({ ic: 'stretch', c: '#8b87f7', title: L2('Stretching and mobility', 'Protažení a mobilita'), sub: L2('Routines for posture, hips, back and before bed', 'Sestavy na držení těla, kyčle, záda a před spaním'), href: '#stretch' })}
   <div class="card wo-set"><span style="flex:1">${L2('Voice cues', 'Hlasové pokyny')}<br><span class="small muted">${L2('Rest over, next stretch, run/walk', 'Konec pauzy, další cvik, běh/chůze')}</span></span><button class="wo-tg ${T.voice !== false ? 'on' : ''}" data-action="wo-voice" aria-label="${L2('Voice cues', 'Hlasové pokyny')}"><i></i></button></div>
   ${Object.keys(T.best).length ? `<div class="set-h p2-sec">${L2('Best lifts', 'Nejlepší výkony')}</div><div class="card wo-best">${Object.entries(T.best).sort((a, b) => b[1].e - a[1].e).slice(0, 8).map(([id, b]) => `<div class="row"><span style="flex:1">${exName(id)}</span><span class="num">${woNum(b.kg)} kg × ${b.reps}</span><span class="small muted num" style="width:62px;text-align:right">${fmtDate(b.date, { day: 'numeric', month: 'numeric' })}</span></div>`).join('')}</div>` : ''}
+  ${recoveryLink()}
   </div>`;
 };
 views.program.after = () => {
@@ -253,9 +288,10 @@ Object.assign(actions, {
   },
   'pg-save': () => {
     const e = progEdit, T = tr2(), old = T.prog;
+    const nextKey = old?.sessions[T.next % old.sessions.length]?.key;
     T.prog = buildProgram({ days: e.days, weekdays: e.weekdays, minutes: e.minutes, equip: e.equip, exp: e.exp, bar: e.bar });
-    if (old) T.prog.created = old.created;
-    T.next = 0;
+    if (old) keepProgramChoices(old, T.prog);
+    T.next = Math.max(0, T.prog.sessions.findIndex(s => s.key === nextKey));
     T.run = e.run ? { on: true, days: e.runDays, idx: T.run?.idx || 0, log: T.run?.log || [] } : (T.run ? { ...T.run, on: false } : null);
     syncWeek(T.prog);
     progEdit = null; commit(); scrollTo(0, 0);
@@ -297,11 +333,15 @@ function freshSets(slot) {
   return Array.from({ length: sg.sets }, () => ({ kg: sg.kg, reps: sg.reps, rir: null, done: false }));
 }
 function woStart() {
-  const T = tr2();
+  const T = tr2(), mode = modeNow();
+  if (mode === 'sick') { toast(L2('Sick mode is on: rest today. Turn it off on the Recovery page when you are well.', 'Je zapnutý režim nemoci: dnes odpočívej. Vypni ho na stránce Regenerace, až budeš v pořádku.'), 5000); return; }
   if (!T.prog) { location.hash = '#program'; return; }
   if (!T.active) {
-    const s = nextSession();
-    T.active = { si: T.next % T.prog.sessions.length, date: dkey(), started: Date.now(), cur: 0, warm: false, exs: s.slots.map(slot => ({ slot: { ...slot }, sets: freshSets(slot) })) };
+    let s = nextSession();
+    if (mode === 'travel') s = buildSession(s.key, { ...T.prog, equip: 'none', bar: false }); // exercises without equipment
+    if (mode === 'busy') s = { ...s, slots: s.slots.slice(0, 4) }; // the 4 main exercises, about 30 minutes
+    T.active = { si: T.next % T.prog.sessions.length, date: dkey(), started: Date.now(), cur: 0, warm: false, mode, light: isDeload() || comeback() || readyBand(readiness()) === 'rest',
+      exs: s.slots.map(slot => ({ slot: { ...slot }, sets: freshSets(slot) })) };
     save();
   }
   woFinish = null; location.hash = '#workout';
@@ -338,7 +378,7 @@ views.workout = () => {
     ${!A.warm ? `<div class="card wo-warm"><div class="row" style="flex-wrap:nowrap;gap:8px"><span>🔥</span><b style="flex:1">${L2('Warm-up first', 'Nejdřív rozcvička')} · ~${Math.round(warmupFor(S).reduce((s, w) => s + w[1], 0) / 60)} min</b></div>
       <div class="row" style="gap:8px;margin-top:8px;flex-wrap:nowrap"><button class="btn primary sm" style="flex:1" data-action="wo-warm">${icon('play')} ${L2('Start warm-up', 'Spustit rozcvičku')}</button><button class="btn ghost sm" data-action="wo-warm-skip">${L2('Skip', 'Přeskočit')}</button></div></div>` : ''}
     <div class="wo-exh"><span class="small muted">${A.cur + 1}/${A.exs.length} · ${L2(...MUSCLE[X[2]])}</span><h1 class="wo-exn">${exName(sl.ex)}</h1>
-      <div class="row wo-tools"><button class="chip-btn" data-action="wo-how">${L2('How to', 'Jak na to')}</button><button class="chip-btn" data-action="wo-swap">${icon('swap')} ${L2('Swap', 'Vyměnit')}</button></div></div>
+      <div class="row wo-tools"><button class="chip-btn" data-action="voice-log" data-id="workout">${icon('mic')} ${L2('Say it', 'Řekni')}</button><button class="chip-btn" data-action="wo-how">${L2('How to', 'Jak na to')}</button><button class="chip-btn" data-action="wo-swap">${icon('swap')} ${L2('Swap', 'Vyměnit')}</button></div></div>
     ${sg.note ? `<div class="wo-sug ${sg.dir > 0 ? 'up' : sg.dir < 0 ? 'down' : ''}">${sg.dir > 0 ? '↑ ' : sg.dir < 0 ? '↓ ' : ''}${sg.note}</div>` : ''}
     ${pl ? `<div class="wo-plates"><span class="small muted">${L2('Per side', 'Na stranu')}</span>${pl.length ? pl.map(p => `<i class="p${String(p).replace('.', '_')}">${woNum(p)}</i>`).join('') : `<span class="small">${L2('empty bar', 'prázdná osa')}</span>`}<span class="small muted">+ ${L2('20 kg bar', 'osa 20 kg')}</span></div>` : ''}
     ${wu.length ? `<details class="wo-wu"><summary class="small">${L2('Warm-up sets', 'Zahřívací série')} · ${wu.map(([w, r]) => `${woNum(w)}×${r}`).join(' · ')}</summary></details>` : ''}
@@ -382,7 +422,8 @@ function woSave() {
       done.forEach(z => { vol += (z.kg || 0) * z.reps; });
       const work = done.filter(z => (z.kg || 0) === kg), L = T.last[id];
       const under = work.some(z => z.reps < e.slot.lo);
-      T.last[id] = { kg, reps: work.map(z => z.reps), rir: work.map(z => z.rir), date: A.date, fails: under ? (L && L.kg === kg ? (L.fails || 0) + 1 : 1) : 0 };
+      // A planned lighter day doesn't lower your working weight.
+      if (!(A.light && L && kg < L.kg)) T.last[id] = { kg, reps: work.map(z => z.reps), rir: work.map(z => z.rir), date: A.date, fails: under ? (L && L.kg === kg ? (L.fails || 0) + 1 : 1) : 0 };
       const best = done.reduce((b, z) => e1rm(z.kg || 0, z.reps) > e1rm(b.kg || 0, b.reps) ? z : b, done[0]), be = e1rm(best.kg || 0, best.reps);
       if (best.kg && (!T.best[id] || be > T.best[id].e + 0.01)) { if (T.best[id]) prs.push({ id, kg: best.kg, reps: best.reps }); T.best[id] = { kg: best.kg, reps: best.reps, e: be, date: A.date }; }
     } else T.last[id] = { kg: null, reps: done.map(z => z.reps), rir: done.map(z => z.rir), date: A.date };
@@ -403,7 +444,7 @@ function woSummary() {
     <h1 class="pl-q" style="text-align:center">${L2('Workout done', 'Trénink hotový')}</h1>
     <p class="small muted" style="text-align:center">${L2(...f.name)}</p>
     <div class="tr-tiles" style="grid-template-columns:repeat(3,1fr)">
-      <div class="card tr-tile" style="text-align:center"><b class="num">${f.min}</b><small class="muted">${L2('minutes', 'minut')}</small></div>
+      <div class="card tr-tile" style="text-align:center"><b class="num">${f.min}</b><small class="muted">${L2(f.min === 1 ? 'minute' : 'minutes', plCs(f.min, 'minuta', 'minuty', 'minut'))}</small></div>
       <div class="card tr-tile" style="text-align:center"><b class="num">${f.sets}</b><small class="muted">${L2('sets', 'sérií')}</small></div>
       <div class="card tr-tile" style="text-align:center"><b class="num">${fmtKcal(f.vol)}</b><small class="muted">kg ${L2('lifted', 'zvednuto')}</small></div>
     </div>
@@ -478,16 +519,16 @@ const STR = {
   legswall: ['Legs up the wall', 'Nohy na zeď', '🧱', 0, 'Lie with your legs up a wall, arms relaxed, slow breathing.', 'Lehni s nohama na zdi, ruce uvolněné, pomalý dech.'],
 };
 const ROUTINES = {
-  desk: ['🪑', 'Desk posture', 'Držení těla u stolu', [['neck', 30], ['chestst', 45], ['openbook', 30], ['catcow', 40], ['hipflex', 40], ['child', 45]]],
-  hips: ['🦵', 'Hips and hamstrings', 'Kyčle a zadní stehna', [['ninety', 40], ['pigeon', 45], ['hipflex', 40], ['butterfly', 45], ['figure4', 40], ['hamst', 40]]],
-  back: ['🔙', 'Lower back relief', 'Úleva pro záda', [['catcow', 45], ['child', 45], ['kneechest', 40], ['cobra', 30], ['twist', 30], ['figure4', 40]]],
-  full: ['🧘', 'Full body', 'Celé tělo', [['catcow', 40], ['inchworm', 40], ['hipflex', 35], ['hamst', 35], ['quadst', 30], ['chestst', 40], ['crossbody', 30], ['openbook', 30], ['child', 45]]],
-  bed: ['🌙', 'Before bed', 'Před spaním', [['child', 60], ['butterfly', 45], ['figure4', 40], ['twist', 30], ['neck', 30], ['legswall', 90]]],
+  desk: ['person', 'Desk posture', 'Držení těla u stolu', [['neck', 30], ['chestst', 45], ['openbook', 30], ['catcow', 40], ['hipflex', 40], ['child', 45]]],
+  hips: ['stretch', 'Hips and hamstrings', 'Kyčle a zadní stehna', [['ninety', 40], ['pigeon', 45], ['hipflex', 40], ['butterfly', 45], ['figure4', 40], ['hamst', 40]]],
+  back: ['heart', 'Lower back relief', 'Úleva pro záda', [['catcow', 45], ['child', 45], ['kneechest', 40], ['cobra', 30], ['twist', 30], ['figure4', 40]]],
+  full: ['stretch', 'Full body', 'Celé tělo', [['catcow', 40], ['inchworm', 40], ['hipflex', 35], ['hamst', 35], ['quadst', 30], ['chestst', 40], ['crossbody', 30], ['openbook', 30], ['child', 45]]],
+  bed: ['bed', 'Before bed', 'Před spaním', [['child', 60], ['butterfly', 45], ['figure4', 40], ['twist', 30], ['neck', 30], ['legswall', 90]]],
 };
 const routineSec = items => items.reduce((s, [id, sec]) => s + sec * (STR[id][3] ? 2 : 1), 0);
 views.stretch = () => `<div class="no-tr">${p2Head(L2('Stretching', 'Protažení'))}
   <p class="small muted p2-note" style="margin:0 0 10px">${L2('Follow along: the app shows each move, counts down and tells you when to switch sides.', 'Cvič s aplikací: ukáže každý cvik, odpočítá čas a řekne, kdy vyměnit stranu.')}</p>
-  ${Object.entries(ROUTINES).map(([k, r]) => `<button class="card wo-link" data-action="st-play" data-id="${k}"><span class="wo-ni" style="background:rgba(139,135,247,.14)">${r[0]}</span><span style="flex:1;text-align:left"><b>${L2(r[1], r[2])}</b><br><span class="small muted">${Math.round(routineSec(r[3]) / 60)} min · ${r[3].length} ${L2('moves', 'cviků')}</span></span>${icon('play')}</button>`).join('')}
+  ${Object.entries(ROUTINES).map(([k, r]) => `${linkCard({ ic: r[0], c: '#8b87f7', title: L2(r[1], r[2]), sub: `${Math.round(routineSec(r[3]) / 60)} min, ${r[3].length} ${L2('moves', plCs(r[3].length, 'cvik', 'cviky', 'cviků'))}`, attrs: `data-action="st-play" data-id="${k}"` })}`).join('')}
 </div>`;
 actions['st-play'] = d => { const r = ROUTINES[d.id]; playStart(L2(r[1], r[2]), r[3], '#stretch'); };
 
@@ -510,7 +551,10 @@ function psCue() {
 function psNext(dir = 1) {
   const n = PS.i + dir;
   if (n < 0) return;
-  if (n >= PS.list.length) { PS.done = true; clearInterval(psTimer); say(L2('Done. Well done.', 'Hotovo. Dobrá práce.')); keepAwake(false); render(); return; }
+  if (n >= PS.list.length) {
+    if (!PS.done) { const k = dkey(), S = gr().stretch; S[k] = (S[k] || 0) + 1; save(); } // counts for the stretching challenge
+    PS.done = true; clearInterval(psTimer); say(L2('Done. Well done.', 'Hotovo. Dobrá práce.')); keepAwake(false); render(); return;
+  }
   PS.i = n; PS.t0 = Date.now(); PS.paused = 0; if (PS.pausedAt) PS.pausedAt = Date.now();
   render(); psCue();
 }
@@ -563,11 +607,11 @@ function runCard() {
   const R = tr2().run, w = runWeek(), [r, wk, n] = RUN_WEEKS[w], doneThisWeek = (R.idx || 0) % 3, finished = (R.idx || 0) >= RUN_WEEKS.length * 3;
   const desc = n === 1 ? L2(`Run ${r / 60} minutes without stopping`, `Běž ${r / 60} minut bez zastavení`) : L2(`${n}× run ${r >= 60 ? woNum(r / 60) + ' min' : r + ' s'}, walk ${wk >= 60 ? woNum(wk / 60) + ' min' : wk + ' s'}`, `${n}× běh ${r >= 60 ? woNum(r / 60) + ' min' : r + ' s'}, chůze ${wk >= 60 ? woNum(wk / 60) + ' min' : wk + ' s'}`);
   return `<div class="card wo-run">
-    <div class="row" style="flex-wrap:nowrap;gap:10px"><span class="wo-ni" style="background:rgba(61,217,255,.14)">🏃</span><div style="flex:1;min-width:0"><span class="small muted">${L2('Running plan', 'Běžecký plán')} · ${L2('week', 'týden')} ${w + 1}/8 · ${L2('run', 'běh')} ${doneThisWeek + 1}/3</span>
+    <div class="row" style="flex-wrap:nowrap;gap:10px">${icBubble('run', '#3dd9ff')}<div style="flex:1;min-width:0"><span class="small muted">${L2('Running plan', 'Běžecký plán')} · ${L2('week', 'týden')} ${w + 1}/8 · ${L2('run', 'běh')} ${doneThisWeek + 1}/3</span>
       <b style="display:block">${finished ? L2('Plan finished: you can run 30 minutes! 🎉', 'Plán dokončen: uběhneš 30 minut! 🎉') : desc}</b><span class="small muted">${L2('5 min walk before and after', '5 min chůze před a po')} · ${runPlanMin()} min</span></div></div>
     <div class="wo-ivl">${runIntervals().map(([t, s]) => `<i class="${t}" style="flex:${s}"></i>`).join('')}</div>
-    <button class="btn wo-go" style="background:#3dd9ff;color:#04161c" data-action="run-start">${icon('play')} ${L2('Start run', 'Spustit běh')}</button>
-    <p class="small muted" style="margin:8px 0 0">${L2('Tip: record the run in Strava or Google Fit too; later Formator will import the distance.', 'Tip: běh si nahraj i do Stravy nebo Google Fit; později Formator převezme vzdálenost.')}</p>
+    <button class="btn wo-go" style="color:#3dd9ff" data-action="run-start">${icon('play')} ${L2('Start run', 'Spustit běh')}</button>
+    <p class="small muted" style="margin:8px 0 0">${L2('Tip: record the run in Samsung Health or Strava too; Health Connect then adds the distance here.', 'Tip: běh si nahraj i v Samsung Health nebo Stravě; vzdálenost se sem doplní přes Health Connect.')}</p>
   </div>`;
 }
 let RS = null, rsTimer = null;
@@ -634,34 +678,13 @@ Object.assign(actions, {
   },
 });
 
-/* ---------- Today and Your plan ---------- */
-// Called by the "Your plan" card on Today for each planned session: gym and run rows start the workout or run.
-function woRow(k, s, j) {
-  const T = tr2();
-  if (!T.prog || k !== dkey()) return null;
-  if (s.a === 'gym') {
-    const done = planDone(k, j), ns = nextSession();
-    return { ic: '🏋️', txt: done ? L2('Workout done 💪', 'Trénink hotový 💪') : `${L2(...ns.name)} · ${s.min} min · <b class="tr-go">${T.active ? L2('Continue', 'Pokračovat') : L2('Start', 'Začít')} ›</b>`, done, act: done ? 'data-href="#program"' : 'data-action="wo-start"' };
-  }
-  if (s.a === 'run' && T.run?.on) {
-    const done = planDone(k, j);
-    return { ic: '🏃', txt: done ? L2('Run done', 'Běh hotový') : `${L2('Run', 'Běh')} · ${L2('week', 'týden')} ${runWeek() + 1} · <b class="tr-go">${L2('Start', 'Začít')} ›</b>`, done, act: done ? 'data-href="#program"' : 'data-action="run-start"' };
-  }
-  return null;
-}
-{
-  const base = trainingCard;
-  trainingCard = k => state.trainer ? '' : base(k); // the "Your plan" card shows training when there is a plan
-}
-{
-  const base = buildSnapshot;
-  buildSnapshot = function () {
-    const s = base(), T = state.training;
-    if (!T?.prog) return s;
-    const recent = Object.entries(T.logs).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 5).map(([d, l]) => `${d}: ${l.map(x => `${x.name[0]} ${x.min} min, ${x.sets} sets, ${x.vol} kg`).join('; ')}`);
-    return s + `\n\n## Training program\n${T.prog.days} days a week (${T.prog.weekdays.map(i => WKD[i][0]).join(', ')}), ${T.prog.minutes} min, ${T.prog.equip}; week ${progWeek()}${isDeload() ? ' (deload)' : ''}. Workouts: ${T.prog.sessions.map(x => `${x.name[0]}: ${x.slots.map(y => EX[y.ex][0]).join(', ')}`).join(' | ')}.` +
-      (Object.keys(T.best).length ? `\nBest lifts: ${Object.entries(T.best).map(([id, b]) => `${EX[id]?.[0]} ${b.kg} kg × ${b.reps}`).join('; ')}.` : '') +
-      (recent.length ? `\nRecent workouts: ${recent.join(' | ')}.` : '') +
-      (T.run?.on ? `\nRunning plan: week ${runWeek() + 1} of 8 (${(T.run.idx || 0) % 3} of 3 runs done this week).` : '');
-  };
-}
+/* ---------- What the coach knows ---------- */
+SNAPSHOT_PARTS.push(() => {
+  const T = state.training;
+  if (!T?.prog) return null;
+  const recent = Object.entries(T.logs).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 5).map(([d, l]) => `${d}: ${l.map(x => `${x.name[0]} ${x.min} min, ${x.sets} sets, ${x.vol} kg`).join('; ')}`);
+  return ['## Training program', `${T.prog.days} days a week (${T.prog.weekdays.map(i => WKD[i][0]).join(', ')}), ${T.prog.minutes} min, ${T.prog.equip}; week ${progWeek()}${isDeload() ? ' (deload)' : ''}. Workouts: ${T.prog.sessions.map(x => `${x.name[0]}: ${x.slots.map(y => EX[y.ex][0]).join(', ')}`).join(' | ')}.`,
+    Object.keys(T.best).length ? `Best lifts: ${Object.entries(T.best).map(([id, b]) => `${EX[id]?.[0]} ${b.kg} kg × ${b.reps}`).join('; ')}.` : '',
+    recent.length ? `Recent workouts: ${recent.join(' | ')}.` : '',
+    T.run?.on ? `Running plan: week ${runWeek() + 1} of 8 (${(T.run.idx || 0) % 3} of 3 runs done this week).` : ''].filter(Boolean);
+});

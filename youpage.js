@@ -1,6 +1,6 @@
 'use strict';
-/* You page (Food's style): weight ring with the start → goal progress bar, the week report (a grade for the period
-   and for every day), three small rings (average kcal, trainings, sleep), habit squares and links to every page.
+/* You page: weight ring with the start → goal bar, the week report (a grade for the period and for every day), three
+   numbers (average kcal, workouts, sleep) and icons to every other page, grouped.
    The overall day score mixes the food grade (60 %) with how the day's plan went (40 %): planned trainings and
    tasks done, and daily weekly goals (sleep 7 h+, protein). Texts in both languages (L2). */
 
@@ -77,17 +77,10 @@ function goalWeightForm() {
 }
 
 /* ---------- You page ---------- */
-const smallRing = (p, col, center, sub) => {
-  const R = 15, L = 2 * Math.PI * R;
-  return `<div class="y-mini"><span class="y-mr"><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="${R}" class="tr-track"/>${p > 0 ? `<circle cx="18" cy="18" r="${R}" class="tr-fill" style="stroke:${col}" stroke-dasharray="${(L * Math.min(1, p)).toFixed(1)} ${L.toFixed(1)}" transform="rotate(-90 18 18)"/>` : ''}</svg><b class="num">${center}</b></span><span class="small muted">${sub}</span></div>`;
-};
+let youDays = 7;
+actions['you-per'] = d => { youDays = +d.id; render(); };
 views.you = () => {
-  const n = nut(), D = youDays, days = lastNDays(D), today = dkey();
-  const fmtW = v => String(v).replace('.', LANG === 'cs' ? ',' : '.');
-  const w = weightInfo();
-  // Change over the chosen period
-  const ks = Object.keys(n.weight).sort(), bef = ks.filter(d => d < days[0]).at(-1) || ks.find(d => d >= days[0]);
-  const delta = w && bef && bef !== ks.at(-1) ? r1(w.now - n.weight[bef]) : null;
+  const D = youDays, days = lastNDays(D), today = dkey(), w = weightInfo(), T = state.trainer;
 
   // Week report: the period's grade and one grade per day (per month for a year)
   let cells = [], scores = [];
@@ -104,73 +97,50 @@ views.you = () => {
     });
   }
   const total = scores.length ? avg(scores) : null;
-  const cell = c => c.s != null ? `<button class="gr gr-${gradeOf(c.s)}" ${c.d ? `data-action="you-day" data-date="${c.d}"` : ''}>${gradeOf(c.s)}</button>` : `<span class="gr gr-empty${c.future ? ' fut' : ''}">–</span>`;
+  const cell = c => c.s != null ? `<button class="gr gr-${gradeOf(c.s)}" ${c.d ? `data-action="you-day" data-date="${c.d}"` : ''}>${gradeOf(c.s)}</button>` : '<span class="gr gr-empty"></span>';
 
-  // Three small rings
-  const t = n.targets, logged = days.filter(d => dayTotals(d).kcal > 0), avgK = logged.length ? avg(logged.map(d => dayTotals(d).kcal)) : null;
+  // Three numbers
+  const logged = days.filter(d => dayTotals(d).kcal > 0), avgK = logged.length ? avg(logged.map(d => dayTotals(d).kcal)) : null;
   const done = days.reduce((s, d) => s + cardioOn(d).length, 0);
   const planned = D === 7 ? weekDays(weekStart()).reduce((s, d) => s + planSessions(d).filter((_, j) => !isSkipped(d, j)).length, 0) : 0;
   const sl = avg(days.map(sleepHours).filter(v => v != null));
 
-  const sq = lastNDays(Math.min(D, 35)).map(d => {
-    const c = state.habits.filter(h => hDue(h, d) && (hSched(h).type !== 'weekly' || hDone(h, d)));
-    if (!c.length) return '<i class="hq none"></i>';
-    const p = c.filter(h => hDone(h, d)).length / c.length;
-    return `<i class="hq" style="--p:${p.toFixed(2)}" title="${fmtDate(d)}: ${Math.round(p * 100)}%"></i>`;
-  }).join('');
-  const rate = avg(state.habits.map(h => habitRateIn(h, days)).filter(v => v != null));
-  const R = 34, L = 2 * Math.PI * R;
-  const link = (href, ic, c, label, sub = '') => `<a href="${href}"><span class="yl-ic" style="--c:${c}">${icon(ic)}</span><span>${label}${sub ? `<br><span class="small muted">${sub}</span>` : ''}</span>${icon('right', 'chev')}</a>`;
-  return `<div class="no-tr">
-  <div class="page-head"><div><h1>${L2('You', 'Ty')}</h1></div><a href="#settings" class="icon-btn" aria-label="${L2('Settings', 'Nastavení')}">${icon('settings')}</a></div>
-  <div class="you-per">${[[7, L2('Week', 'Týden')], [30, L2('Month', 'Měsíc')], [365, L2('Year', 'Rok')]].map(([v, l]) => `<button class="${D === v ? 'on' : ''}" data-action="you-per" data-id="${v}">${l}</button>`).join('')}</div>
+  const down = w ? r1(w.now - w.start) : 0, toGo = w?.goal != null ? r1(Math.abs(w.goal - w.now)) : null;
+  const head = !w ? L2('Log your weight', 'Zapiš svou váhu') : !down ? L2('Just started', 'Na začátku') : down < 0 ? L2(`${trDec(-down)} kg down`, `${trDec(-down)} kg dole`) : L2(`${trDec(down)} kg up`, `${trDec(down)} kg nahoře`);
+  const line = !w ? L2('Tap the ring to add it', 'Klepni na kruh') : w.goal == null ? L2('Set a goal weight to see your progress', 'Nastav cílovou váhu a uvidíš pokrok') : w.reached ? L2('Goal reached', 'Cíl splněn')
+    : L2(`${trDec(toGo)} kg to your goal of ${trDec(w.goal)}${w.weeks ? `, in about ${w.weeks} week${w.weeks === 1 ? '' : 's'}` : ''}`, `${trDec(toGo)} kg do cíle ${trDec(w.goal)}${w.weeks ? `, zhruba za ${w.weeks} ${plCs(w.weeks, 'týden', 'týdny', 'týdnů')}` : ''}`);
+  const R = 35, L = 2 * Math.PI * R;
+  const num3 = (v, label, attrs) => `<button class="card num-t" ${attrs}><b class="num">${v}</b><span class="small muted">${label}</span></button>`;
+  const hub = (title, items) => `<div class="card hub"><div class="card-head"><h2>${title}</h2></div><div class="ic-row">${items.map(([href, ic, c, label]) => icTile({ ic, c, label, href })).join('')}</div></div>`;
+  return `<div class="page-head p2-head no-tr"><div><h1>${L2('You', 'Ty')}</h1></div><a href="#settings" class="icon-btn" aria-label="${L2('Settings', 'Nastavení')}">${icon('settings')}</a></div>
+  <div class="seg no-tr">${[[7, L2('Week', 'Týden')], [30, L2('Month', 'Měsíc')], [365, L2('Year', 'Rok')]].map(([v, l]) => `<button class="${D === v ? 'on' : ''}" data-action="you-per" data-id="${v}">${l}</button>`).join('')}</div>
 
-  <div class="card food-ring y-weight">
-    <button type="button" class="fr-tap" data-action="today-weight" aria-label="${L2('Log weight', 'Zapsat váhu')}">
-      <svg viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="${R}" class="fr-track"/>
-        ${w?.p > 0 ? `<circle cx="42" cy="42" r="${R}" class="fr-fill y-fill" stroke-dasharray="${(L * w.p).toFixed(1)} ${L.toFixed(1)}" transform="rotate(-90 42 42)"/>` : ''}</svg>
-      <span class="fr-c"><b class="num">${w ? fmtW(w.now) : '–'}</b><small class="num">${w?.goal != null ? `kg · ${L2('goal', 'cíl')} ${fmtW(w.goal)}` : 'kg'}</small></span>
-    </button>
-    ${w?.goal != null ? `
-      <div class="row y-se num"><span class="small muted">${L2('Start', 'Start')} ${fmtW(w.start)}</span><span class="small" style="color:var(--accent)">${w.now - w.start > 0 ? '+' : ''}${fmtW(r1(w.now - w.start))} kg · ${Math.round(w.p * 100)} %</span><span class="small muted">${L2('Goal', 'Cíl')} ${fmtW(w.goal)}</span></div>
-      <div class="mc-bar"><i style="width:${(w.p * 100).toFixed(1)}%;background:var(--accent)"></i></div>
-      <p class="small muted y-note num">${delta != null ? `${delta > 0 ? '+' : ''}${fmtW(delta)} kg ${D === 7 ? L2('this week', 'tento týden') : D === 30 ? L2('this month', 'tento měsíc') : L2('this year', 'letos')} · ` : ''}${w.reached ? L2('Goal reached 🎉', 'Cíl splněn 🎉') : w.weeks ? L2(`about ${w.weeks} weeks to go`, `zhruba ${w.weeks} týdnů`) : ''}
-        <button type="button" class="linkbtn" data-action="you-goal">${L2('change', 'změnit')}</button></p>`
-      : `<button type="button" class="btn sm" data-action="you-goal" style="margin:10px auto 0;display:flex">${icon('target')} ${L2('Set your goal weight', 'Nastav cílovou váhu')}</button>`}
+  <div class="card y-weight no-tr">
+    <div class="co-row"><button type="button" class="big-r md" data-action="today-weight" aria-label="${L2('Log weight', 'Zapsat váhu')}" style="--c:#a3ff5e">
+        <svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="${R}" class="ring-t"/>${w?.p > 0 ? `<circle cx="40" cy="40" r="${R}" class="ring-f" stroke-dasharray="${(L * w.p).toFixed(1)} ${L.toFixed(1)}" transform="rotate(-90 40 40)"/>` : ''}</svg>
+        <span class="big-c"><b class="num">${w ? trDec(w.now) : '–'}</b><small>kg</small></span></button>
+      <button class="co-main" data-action="you-goal"><span class="lc-t"><b class="y-hl">${head}</b><span class="small muted num">${line}</span></span></button></div>
+    ${w?.goal != null ? `<i class="bar-t y-bar" style="--c:#a3ff5e"><i style="width:${(w.p * 100).toFixed(1)}%"></i></i><div class="row small muted num y-se"><span>${L2('Start', 'Start')} ${trDec(w.start)} kg</span><span class="spacer"></span><span>${L2('Goal', 'Cíl')} ${trDec(w.goal)} kg</span></div>` : ''}
+    <button class="ln y-plan" data-action="${T ? 'tr-open' : 'consult-start'}"><span class="ln-t">${T ? `${L2('Your plan', 'Tvůj plán')} <span class="muted">${trGoalName(T.goal)}, ${L2('week', 'týden')} ${trWeek()}</span>` : L2('Get your personal plan', 'Získej svůj plán')}</span>${icon('right', 'chev')}</button>
   </div>
 
-  <div class="card y-report">
-    <div class="row" style="flex-wrap:nowrap"><div><span class="small muted">${D === 7 ? L2('This week', 'Tento týden') : D === 30 ? L2('Last 30 days', 'Posledních 30 dní') : L2('Last 12 months', 'Posledních 12 měsíců')}</span>
-      <b class="y-head">${total != null ? scoreHead(total, D) : L2('No grades yet', 'Zatím bez známek')}</b></div><span class="spacer"></span>
-      ${total != null ? `<span class="gr gr-${gradeOf(total)} y-big">${gradeOf(total)}</span>` : ''}</div>
-    <div class="y-cells y-c${D}">${cells.map(c => `<div class="y-cell"><span>${c.l}</span>${cell(c)}</div>`).join('')}</div>
-    <p class="small muted" style="margin:8px 0 0">${L2('Day grade = food (60 %) + your weekly plan and goals (40 %).', 'Známka dne = jídlo (60 %) + týdenní plán a cíle (40 %).')}</p>
+  <div class="card no-tr">
+    <div class="card-head"><h2>${total != null ? scoreHead(total, D) : L2('No grades yet', 'Zatím bez známek')}</h2>${total != null ? `<span class="gr gr-day gr-${gradeOf(total)}">${gradeOf(total)}</span>` : ''}</div>
+    <div class="y-cells y-c${D}">${cells.map(c => `<div class="y-cell">${cell(c)}<span>${c.l}</span></div>`).join('')}</div>
+    <p class="small muted y-how">${L2('Food counts 60 %, your plan and goals 40 %.', 'Jídlo tvoří 60 %, plán a cíle 40 %.')}${D === 365 ? ` <a class="tx-btn" href="#year">${L2('Year in review', 'Rok v přehledu')}</a>` : ''}</p>
   </div>
 
-  <div class="card y-rings">
-    ${smallRing(avgK && t ? avgK / t.kcal : 0, '#ff8a3d', avgK ? fmtKcal(avgK) : '–', `${L2('avg kcal', 'prům. kcal')}${t ? ` / ${fmtKcal(t.kcal)}` : ''}`)}
-    ${smallRing(planned ? done / planned : done ? 1 : 0, '#ff5c7a', planned ? `${done}/${planned}` : String(done), L2('trainings', 'tréninky'))}
-    ${smallRing(sl ? sl / sleepGoal() : 0, '#8b87f7', sl ? fmtHM(sl).replace(/m$/, '').replace(' ', '') : '–', `${L2('avg sleep', 'prům. spánek')} / ${sleepGoal()} h`)}
+  <div class="num-row no-tr">
+    ${num3(avgK ? fmtKcal(avgK) : '–', L2('kcal a day', 'kcal denně'), 'data-action="go" data-href="#food"')}
+    ${num3(planned ? L2(`${done} of ${planned}`, `${done} z ${planned}`) : String(done), L2('workouts', 'tréninky'), 'data-action="go" data-href="#program"')}
+    ${num3(sl ? fmtHM(sl) : '–', L2('sleep', 'spánek'), 'data-action="go" data-href="#activity"')}
   </div>
 
-  ${state.habits.length ? `<a class="card you-h" href="#habits"><div class="card-head"><h2>${L2('Habits', 'Návyky')}</h2><span class="small muted num">${rate != null ? Math.round(rate * 100) + ' %' : ''}</span></div>
-    <div class="hq-grid ${D === 7 ? 'w' : ''}">${sq}</div></a>` : ''}
-
-  <div class="card link-list you-links">
-    ${link('#week', 'calendar', '#ff8a3d', L2('This week', 'Tento týden'), (() => { const c = weekCounts(weekStart()); return c.all ? `${c.done} ${L2('of', 'z')} ${c.all} ${L2('done', 'hotovo')}` : L2('Tasks, training and goals', 'Úkoly, trénink a cíle'); })())}
-    ${link('#goals', 'target', '#a3ff5e', L2('Goals', 'Cíle'), `${state.goals.filter(g => !g.done).length} ${L2('active', 'aktivních')}`)}
-    ${link('#photos', 'person', '#3dd9ff', L2('Physique', 'Postava'))}
-    ${link('#activity', 'moon', '#8b87f7', L2('Sleep and activity', 'Spánek a aktivita'))}
-    ${link('#journal', 'book', '#b18cff', L2('Journal', 'Deník'))}
-    ${link('#habits', 'listcheck', '#a3ff5e', L2('Habits', 'Návyky'))}
-  </div>
-  <div class="card link-list you-links">
-    ${link('#review', 'calendar', '#5effc4', L2('Weekly review', 'Týdenní hodnocení'))}
-    ${link('#report', 'sparkles', '#ffb341', L2('Monthly report', 'Měsíční zpráva'))}
-    ${link('#insights', 'chart', '#ffd23d', L2('Insights and charts', 'Postřehy a grafy'))}
-    ${link('#areas', 'compass', '#5effc4', L2('Life areas', 'Oblasti života'))}
-    ${link('#settings', 'settings', '#c4c8e0', L2('Settings', 'Nastavení'))}
-  </div></div>`;
+  <div class="no-tr">
+  ${hub(L2('Your body', 'Tvoje tělo'), [['#program', 'barbell', '#ff8a3d', L2('Training', 'Trénink')], ['#recovery', 'heart', '#8b87f7', L2('Recovery', 'Regenerace')], ['#activity', 'moon', '#3dd9ff', L2('Sleep', 'Spánek')], ['#growth', 'trend', '#a3ff5e', L2('Progress', 'Pokrok')]])}
+  ${hub(L2('Your days', 'Tvoje dny'), [['#habits', 'listcheck', '#a3ff5e', L2('Habits', 'Návyky')], ['#goals', 'target', '#a3ff5e', L2('Goals', 'Cíle')], ['#journal', 'book', '#8b87f7', L2('Journal', 'Deník')], ['#week', 'calendar', '#ff8a3d', L2('This week', 'Tento týden')]])}
+  ${hub(L2('Looking back', 'Ohlédnutí'), [['#review', 'clipboard', '#a3ff5e', L2('Review', 'Hodnocení')], ['#report', 'sparkles', '#ffb341', L2('Month', 'Měsíc')], ['#insights', 'chart', '#ffb341', L2('Insights', 'Postřehy')], ['#areas', 'compass', '#3dd9ff', L2('Life areas', 'Oblasti')]])}
+  </div>`;
 };
 views.progress = views.you;
 views.more = views.you;

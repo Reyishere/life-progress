@@ -92,7 +92,6 @@ function openRatingSheet(id) {
   if (d.open) d.close();
   d.dataset.fr = id;
   d.innerHTML = `<div class="form no-tr">
-    <div class="sheet-grip" aria-hidden="true"></div>
     <div class="row" style="flex-wrap:nowrap"><h2 style="min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(e.name)}</h2><span class="spacer"></span><button type="button" class="icon-btn" data-fr="close" aria-label="${L2('Close', 'Zavřít')}">✕</button></div>
     <div class="small muted">${r1(e.grams)} g · ${fmtKcal(e.kcal)} kcal · P ${r1(e.protein)} · C ${r1(e.carbs)} · F ${r1(e.fat)} g</div>
     ${ratingCardHtml(r)}
@@ -130,7 +129,7 @@ const TIP_IDEAS = [
   { en: 'Protein shake and a banana', cs: 'Proteinový koktejl a banán', g: 420, kcal: 230, p: 27, c: 28, f: 2 },
   { en: 'Ham, cucumber and a slice of bread', cs: 'Šunka, okurka a krajíc chleba', g: 200, kcal: 220, p: 18, c: 22, f: 6 },
 ];
-let tipSeed = 0, tipBusy = false, tipOpen = false; // the tip is closed until you tap it (then the AI is asked)
+let tipSeed = 0, tipBusy = false;
 // Which meal comes next today (null when the day is done or it isn't today).
 function nextMeal(k) {
   if (k !== dkey()) return null;
@@ -189,94 +188,81 @@ async function aiTip(x, fresh = false) {
   tipBusy = false;
   if (route() === 'food' && !$('#modal').open) render();
 }
-const MEAL_WORD = { breakfast: ['breakfast', 'snídani'], lunch: ['lunch', 'oběd'], snack: ['a snack', 'svačinu'], dinner: ['dinner', 'večeři'] };
-function tipCardHtml(k) {
-  const x = tipContext(k);
-  if (!x) return '';
-  const mw = L2(...MEAL_WORD[x.meal]);
-  if (!tipOpen) return `<button type="button" class="tip-bar no-tr" data-action="tip-open"><span>✦ ${L2(`What should I eat for ${mw}?`, `Co si dát na ${mw}?`)}</span>${icon('right', 'chev')}</button>`;
-  const n = nut(), useAi = getKey() && n.tip?.key === x.key;
-  const tip = useAi ? n.tip : localTip(x);
-  if (getKey() && !useAi && !tipBusy) setTimeout(() => aiTip(x), 0);
-  const waiting = getKey() && !useAi; // the AI tip is on its way: show the quick one meanwhile
-  return `<div class="card tip-card no-tr">
-    <div class="row" style="flex-wrap:nowrap"><span class="tip-h">✦ ${L2('For', 'Na')} ${mw}</span><span class="spacer"></span>
-      <button type="button" class="tip-new" data-action="tip-new" ${tipBusy ? 'disabled' : ''}>${tipBusy ? '…' : '↻ ' + L2('new idea', 'jiný nápad')}</button>
-      <button type="button" class="tip-x" data-action="tip-close" aria-label="${L2('Close', 'Zavřít')}">✕</button></div>
-    <p class="${waiting ? 'tip-wait' : ''}">${esc(tip.text)}</p>
-    ${tip.food ? `<button type="button" class="tip-add" data-action="tip-add" data-meal="${x.meal}">${icon('plus')} ${L2('Add to', 'Přidat na')} ${mw}</button>` : ''}
-  </div>`;
-}
-
 /* ---------- Food page ---------- */
-const MEAL_COL = { A: '#a3ff5e', B: '#d6ff5e', C: '#ffb341', D: '#ff8a3d', E: '#ff5c7a' };
+let mealOpen = null; // the meal whose foods are shown
+// The big ring: eaten so far, with protein, carbs and fat under it.
 function foodRing(k) {
-  const t = dayTargets(k), tot = dayTotals(k), R = 34, L = 2 * Math.PI * R;
-  const p = t ? Math.min(1, tot.kcal / t.kcal) : 0, over = t && tot.kcal > t.kcal;
-  const macro = (id, l, col) => {
-    const e = tot[id], g = t?.[id];
-    return `<div class="fr-m"><span style="color:${col}">${l}</span><b class="num">${Math.round(e)}<small> / ${g ?? '–'} g</small></b><span class="fr-mb"><i style="width:${g ? Math.min(100, e / g * 100).toFixed(1) : 0}%;background:${col}"></i></span></div>`;
-  };
+  const t = dayTargets(k), tot = dayTotals(k), over = t && tot.kcal > t.kcal, R = 35, L = 2 * Math.PI * R, p = t ? Math.min(1, tot.kcal / t.kcal) : 0;
+  const macro = (id, l, col) => { const g = t?.[id]; return `<div class="mac" style="--c:${col}"><span class="small muted">${l}</span><b class="num">${Math.round(tot[id])} g</b><i class="bar-t"><i style="width:${g ? Math.min(100, tot[id] / g * 100).toFixed(1) : 0}%"></i></i>${g ? `<small class="num">${L2('of', 'z')} ${g} g</small>` : ''}</div>`; };
   return `<div class="card food-ring no-tr">
-    <button type="button" class="fr-tap" data-action="kcal-goal" aria-label="${L2('Change goal', 'Změnit cíl')}">
-      <svg viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="${R}" class="fr-track"/>
-        ${p > 0 ? `<circle cx="42" cy="42" r="${R}" class="fr-fill ${over ? 'over' : ''}" stroke-dasharray="${(L * p).toFixed(1)} ${L.toFixed(1)}" transform="rotate(-90 42 42)"/>` : ''}</svg>
-      <span class="fr-c"><b class="num">${fmtKcal(tot.kcal)}</b><small class="num">${t ? `/ ${fmtKcal(t.kcal)} kcal` : L2('kcal · set a goal ›', 'kcal · nastav cíl ›')}</small>
-        ${over ? `<em class="num">${fmtKcal(tot.kcal - t.kcal)} ${L2('over', 'navíc')}</em>` : ''}</span>
-    </button>
-    <div class="fr-ms">${macro('protein', L2('Protein', 'Bílkoviny'), '#a3ff5e')}${macro('carbs', L2('Carbs', 'Sacharidy'), '#3dd9ff')}${macro('fat', L2('Fat', 'Tuky'), '#ffb341')}</div>
-    ${t ? `<div class="fr-tools">${t.burn != null && usualWeek?.() ? `<span class="small muted">${t.burn ? L2('Training day', 'Tréninkový den') : L2('Rest day', 'Den volna')}</span>` : ''}${dietBar(k, false).replace('class="diet-bar no-tr"', 'class="diet-bar no-tr fr-diet"')}</div>` : ''}
+    <button type="button" class="big-r" data-action="kcal-goal" aria-label="${L2('Change goal', 'Změnit cíl')}" style="--c:${over && tot.kcal > t.kcal * 1.05 ? '#ff5c7a' : '#ff8a3d'}">
+      <svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="${R}" class="ring-t"/>${p > 0 ? `<circle cx="40" cy="40" r="${R}" class="ring-f" stroke-dasharray="${(L * p).toFixed(1)} ${L.toFixed(1)}" transform="rotate(-90 40 40)"/>` : ''}</svg>
+      <span class="big-c"><b class="num">${fmtKcal(tot.kcal)}</b><small class="num">${t ? `${L2('of', 'z')} ${fmtKcal(t.kcal)} kcal` : L2('kcal, set a goal', 'kcal, nastav cíl')}</small>${over ? `<em class="num">${fmtKcal(tot.kcal - t.kcal)} kcal ${L2('over', 'navíc')}</em>` : ''}</span></button>
+    <div class="macs">${macro('protein', L2('Protein', 'Bílkoviny'), '#a3ff5e')}${macro('carbs', L2('Carbs', 'Sacharidy'), '#3dd9ff')}${macro('fat', L2('Fat', 'Tuky'), '#ffb341')}</div>
+    ${t ? `<div class="fr-tools">${t.sick ? `<span class="small muted">${L2('Sick mode: no deficit', 'Nemoc: bez deficitu')}</span>` : t.burn != null && usualWeek() ? `<span class="small muted">${t.burn ? L2('Training day', 'Tréninkový den') : L2('Rest day', 'Den volna')}</span>` : ''}${dietBar(k, false)}</div>` : ''}
   </div>`;
 }
-function mealCardHtml(k, id, label, icn, es, total) {
-  const mt = es.reduce((s, e) => s + e.kcal, 0), share = total ? Math.round(mt / total * 100) : 0;
-  const mr = (() => { let w = 0, s = 0; es.forEach(e => { const r = rateFood(e, k); if (r) { w += e.kcal; s += r.s * e.kcal; } }); return w ? gradeOf(s / w) : null; })();
-  const first = es.find(e => e.t)?.t;
-  return `<div class="card meal-card no-tr">
-    <div class="mc-head"><span class="mc-name">${icn} <b>${tr(label)}</b>${first ? ` <span class="small muted num">${esc(first)}</span>` : ''}</span><span class="spacer"></span>
-      <button class="icon-btn mc-icon" title="${L2('Save as a meal for quick re-use', 'Uložit jako jídlo na příště')}" data-action="food-save-meal" data-id="${id}">☆</button>
-      ${id !== 'drinks' ? `<button class="icon-btn mc-icon mc-plus" aria-label="${L2('Add', 'Přidat')}" data-action="food-add-meal" data-id="${id}">${icon('plus')}</button>` : ''}</div>
-    <div class="mc-sum"><span class="mc-bar"><i style="width:${share}%;background:${MEAL_COL[mr] || '#a3ff5e'}"></i></span><span class="small muted num">${fmtKcal(mt)} kcal · ${share} %</span></div>
-    ${es.map(e => {
-      const r = rateFood(e, k);
-      return `<div class="fd-row">
-        ${r ? `<button type="button" class="gr gr-${r.g}" data-action="food-rate" data-id="${e.id}" aria-label="${L2('Rating', 'Hodnocení')} ${r.g}">${r.g}</button>` : '<span class="gr gr-none"></span>'}
-        <button type="button" class="fd-main" data-action="food-edit" data-id="${e.id}">
-          <span class="fd-name">${esc(e.name)}${e.grams ? ` <span class="muted num">${r1(e.grams)} ${e.waterId ? 'ml' : 'g'}</span>` : ''}</span>
-          <span class="fd-mac num"><i class="dp"></i>${r1(e.protein)} g<i class="dc"></i>${r1(e.carbs)} g<i class="df"></i>${r1(e.fat)} g</span>
-        </button>
-        <span class="fd-kcal num">${fmtKcal(e.kcal)} kcal</span>
-      </div>`;
-    }).join('')}
-  </div>`;
+// One suggestion: the next meal from your meal plan, or an idea that fits what is left today.
+function nextCard(k) {
+  const x = tipContext(k), next = k >= dkey() ? nextPlanned(k) : null;
+  const card = (eyebrow, title, sub, log, links) => `<div class="card next-card no-tr"><div class="co-row">${icBubble('sparkles', '#8b87f7')}<span class="lc-t"><span class="small muted">${eyebrow}</span><b>${title}</b><span class="small muted num">${sub}</span></span>${log}</div><div class="nx-l">${links}</div></div>`;
+  const link = (attrs, label) => `<button class="tx-btn" ${attrs}>${label}</button>`;
+  if (next) return card(`${L2('Next', 'Další')}, ${tr(mealName(next.it.slot)).toLowerCase()}`, esc(mpName(next.m)), `${fmtKcal(next.s.kcal)} kcal, ${Math.round(next.s.protein)} g ${L2('protein', 'bílkovin')}`,
+    `<button class="pill-btn main" data-action="mp-log" data-k="${k}" data-i="${next.i}">${L2('Log', 'Zapsat')}</button>`,
+    link(`data-action="mp-swap" data-k="${k}" data-i="${next.i}"`, L2('Another meal', 'Jiné jídlo')) + link('data-action="mp-open" data-id="today"', L2('Today’s plan', 'Dnešní plán')));
+  if (!x) return '';
+  const ai = getKey() && nut().tip?.key === x.key, tip = ai ? nut().tip : localTip(x), f = tip.food;
+  const links = link(`data-action="tip-new" ${tipBusy ? 'disabled' : ''}`, tipBusy ? L2('Thinking…', 'Přemýšlím…') : L2('Another idea', 'Jiný nápad')) + (dayTargets(k) ? link('data-action="mp-fill-go"', L2('Plan the rest of today', 'Naplánovat zbytek dne')) : '');
+  if (!f) return `<div class="card next-card no-tr"><div class="co-row">${icBubble('leaf', '#a3ff5e')}<span class="lc-t"><span class="small muted">${esc(tip.text)}</span></span></div></div>`;
+  return card(`${L2('Idea for', 'Nápad na')} ${L2(...{ breakfast: ['breakfast', 'snídani'], lunch: ['lunch', 'oběd'], snack: ['a snack', 'svačinu'], dinner: ['dinner', 'večeři'] }[x.meal])}`, esc(f.name), ai ? esc(tip.text) : `${fmtKcal(f.kcal)} kcal, ${Math.round(f.protein)} g ${L2('protein', 'bílkovin')}`,
+    `<button class="pill-btn main" data-action="tip-add" data-meal="${x.meal}">${L2('Log', 'Zapsat')}</button>`, links);
 }
-const foodAfter = views.food.after;
+// One list of the day's meals; tapping a meal shows its foods with their ratings and macros.
+function eatenCard(k) {
+  const entries = dayEntries(k), yest = dkey(addDays(parseKey(k), -1)), isToday = k === dkey();
+  const row = ([id, label]) => {
+    const es = entries.filter(e => e.meal === id).sort((a, b) => (a.t || '').localeCompare(b.t || ''));
+    if (!es.length) return '';
+    const open = mealOpen === id, g = mealGrade(k, id), drinks = id === 'drinks';
+    return `<button class="ln" data-action="meal-open" data-id="${id}" aria-expanded="${open}">${g ? `<span class="gr gr-${g}">${g}</span>` : `<span class="gr gr-plan">${icon(drinks ? 'droplet' : 'utensils')}</span>`}
+      <span class="ln-t two"><span>${tr(label)}${es[0].t ? ` <span class="small muted num">${esc(es[0].t)}</span>` : ''}</span>${open ? '' : `<span class="small muted">${esc(es.map(e => e.name).join(', '))}</span>`}</span>
+      <span class="ln-r num">${fmtKcal(es.reduce((s, e) => s + e.kcal, 0))} kcal</span></button>
+      ${open ? `<div class="fd-list">${es.map(foodRow).join('')}<div class="row fd-act">${drinks ? '' : `<button class="tx-btn" data-action="food-add-meal" data-id="${id}">${L2('Add food', 'Přidat jídlo')}</button>`}<button class="tx-btn" data-action="food-save-meal" data-id="${id}">${L2('Save as a meal', 'Uložit jako jídlo')}</button></div></div>` : ''}`;
+  };
+  const foodRow = e => {
+    const r = rateFood(e, k);
+    return `<div class="fd-row">${r ? `<button type="button" class="gr gr-${r.g}" data-action="food-rate" data-id="${e.id}" aria-label="${L2('Rating', 'Hodnocení')} ${r.g}">${r.g}</button>` : '<span class="gr gr-none"></span>'}
+      <button type="button" class="fd-main" data-action="food-edit" data-id="${e.id}"><span class="fd-name">${esc(e.name)}${e.grams ? ` <span class="muted num">${r1(e.grams)} ${e.waterId ? 'ml' : 'g'}</span>` : ''}</span>
+        <span class="fd-mac num"><i class="dp"></i>${r1(e.protein)} g<i class="dc"></i>${r1(e.carbs)} g<i class="df"></i>${r1(e.fat)} g</span></button>
+      <span class="fd-kcal num">${fmtKcal(e.kcal)} kcal</span></div>`;
+  };
+  return `<div class="card list-card no-tr"><div class="card-head"><h2>${isToday ? L2('Eaten today', 'Dnes snědeno') : L2('Eaten', 'Snědeno')}</h2><button class="tx-btn" data-action="food-add">${L2('Add food', 'Přidat jídlo')}</button></div>
+    ${MEALS.map(row).join('') || `<p class="small muted ln">${L2('Nothing logged yet.', 'Zatím nic zapsáno.')}</p>${dayEntries(yest).length ? `<button class="btn" style="width:100%;margin:4px 0 8px" data-action="food-copy" data-date="${yest}">${L2('Copy everything from', 'Zkopírovat vše z')} ${fmtDate(yest, { weekday: 'long' })}</button>` : ''}`}</div>`;
+}
 views.food = () => {
-  const k = foodDate, entries = dayEntries(k), tot = dayTotals(k), dg = dayGrade(k);
-  const yest = dkey(addDays(parseKey(k), -1));
+  const k = foodDate, dg = dayGrade(k);
   return `
-  <div class="page-head food-head no-tr"><div><h1>${L2('Food', 'Jídlo')}</h1></div>
+  <div class="page-head p2-head no-tr"><div><h1>${L2('Food', 'Jídlo')}</h1></div>
     ${dg ? `<span class="gr gr-${dg.g} gr-day" title="${L2('Day grade', 'Známka dne')}">${dg.g}</span>` : ''}</div>
   ${weekStrip('food')}
   ${foodRing(k)}
-  ${tipCardHtml(k)}
-  <div class="food-meals">
-    ${MEALS.map(([id, label, icn]) => {
-      const es = entries.filter(e => e.meal === id).sort((a, b) => (a.t || '').localeCompare(b.t || ''));
-      if (es.length) return mealCardHtml(k, id, label, icn, es, tot.kcal);
-      return id === 'drinks' ? '' : `<button class="meal-empty no-tr" data-action="food-add-meal" data-id="${id}"><span>${icn} ${tr(label)}</span><span class="me-add">${icon('plus')} ${L2('Add', 'Přidat')}</span></button>`;
-    }).join('')}
-    ${!entries.length && dayEntries(yest).length ? `<button class="btn" data-action="food-copy" data-date="${yest}">⧉ ${L2('Copy everything from', 'Zkopírovat vše z')} ${fmtDate(yest, { weekday: 'long' })}</button>` : ''}
-  </div>
-  <div style="margin-top:4px">${waterCard(k)}</div>
-  <div class="stack" style="margin-top:12px">${foodExtras(k)}</div>`;
+  ${nextCard(k)}
+  ${eatenCard(k)}
+  ${waterCard(k)}
+  <div class="ic-row boxed no-tr">${icTile({ ic: 'calendar', c: '#a3ff5e', label: L2('Meal plan', 'Jídelníček'), attrs: 'data-action="mp-open" data-id="today"' })}${icTile({ ic: 'cart', c: '#ff8a3d', label: L2('Shopping', 'Nákup'), attrs: 'data-action="mp-open" data-id="shop"' })}${icTile({ ic: 'book', c: '#8b87f7', label: L2('Recipes', 'Recepty'), attrs: 'data-action="mp-open" data-id="recipes"' })}</div>
+  ${microCard(k)}
+  ${weekFold(k)}`;
 };
-views.food.after = foodAfter;
+// Calories of the last 7 days.
+function weekFold(k) {
+  const t = dayTargets(k), days = Array.from({ length: 7 }, (_, i) => dkey(addDays(parseKey(k), i - 6))), kc = days.map(d => dayTotals(d).kcal), logged = days.filter((_, i) => kc[i] > 0);
+  return fold(L2('Last 7 days', 'Posledních 7 dní'), columnChart(days.map((d, i) => ({ name: wdShort(planDayIdx(d)), value: kc[i] || null, label: true, title: `${fmtDate(d, { weekday: 'short', month: 'short', day: 'numeric' })}: ${fmtKcal(kc[i])} kcal` })), { max: Math.max(t?.kcal * 1.25 || 0, ...kc, 1000), fmt: v => fmtKcal(v) })
+    + (logged.length ? `<p class="small muted" style="margin:8px 0 0">${L2('Average', 'Průměr')}: <b class="num">${fmtKcal(avg(logged.map(d => dayTotals(d).kcal)))} kcal</b>, ${Math.round(avg(logged.map(d => dayTotals(d).protein)))} g ${L2('protein', 'bílkovin')}</p>` : ''), { sub: t ? `${L2('goal', 'cíl')} ${fmtKcal(t.kcal)} kcal` : '' });
+}
 
 Object.assign(actions, {
   'food-rate': d => openRatingSheet(d.id),
-  'tip-open': () => { tipOpen = true; render(); },
-  'tip-close': () => { tipOpen = false; render(); },
+  'meal-open': d => { mealOpen = mealOpen === d.id ? null : d.id; render(); },
   'tip-new': () => {
     const x = tipContext(foodDate);
     if (!x) return;
@@ -290,7 +276,8 @@ Object.assign(actions, {
     if (!tip.food) return;
     logRaw(tip.food, d.meal, foodDate);
     navigator.vibrate?.(20);
+    const id = nut().log[foodDate].at(-1).id, k = foodDate;
     commit();
-    toast(L2(`${tip.food.name} added ✓`, `${tip.food.name} přidáno ✓`));
+    toastUndo(L2(`${tip.food.name} added ✓`, `${tip.food.name} přidáno ✓`), () => { nut().log[k] = nut().log[k].filter(e => e.id !== id); commit(); });
   },
 });

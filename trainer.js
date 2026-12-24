@@ -152,11 +152,13 @@ Object.assign(actions, {
     const r = csCalc(), n = nut(), a = act(), today = dkey();
     n.profile = r.prof; n.targets = { ...r.targets };
     if (r.target) n.goalWeight = r.target; else delete n.goalWeight;
-    n.startWeight = +cs.weight;
     if (!n.weight[today]) n.weight[today] = +cs.weight;
     a.goals.steps = cs.steps; a.goals.sleepH = cs.sleep;
-    const old = state.trainer;
-    state.trainer = { goal: cs.goal, rate: r.rate, goalWeight: r.target, end: r.end, start: today, startWeight: +cs.weight, days: cs.days, minutes: cs.minutes, equip: cs.equip, exp: cs.exp,
+    // Changing the plan keeps your start date and start weight while the direction (lose, gain, keep) stays the same.
+    const old = state.trainer, same = old && Math.sign(old.rate) === Math.sign(r.rate) && old.startWeight != null;
+    const start = same ? old.start : today, startWeight = same ? old.startWeight : +cs.weight;
+    n.startWeight = startWeight;
+    state.trainer = { goal: cs.goal, rate: r.rate, goalWeight: r.target, end: r.end, start, startWeight, days: cs.days, minutes: cs.minutes, equip: cs.equip, exp: cs.exp,
       life: cs.life, steps: cs.steps, sleep: cs.sleep, adapt: { last: weekStart(), pending: null, hist: old?.adapt?.hist || [] } };
     cs = null; commit(); location.hash = '#trainer';
     toast(L2('Your plan is set ✓', 'Plán je nastavený ✓'));
@@ -183,10 +185,11 @@ function trCheck() {
   if (!T || !t) return;
   T.adapt ||= { last: null, pending: null, hist: [] };
   const wk = weekStart();
-  if (T.adapt.last === wk) return;
+  if (T.adapt.last === wk || sickLately()) return; // being sick moves the weight around: wait for three normal weeks
   T.adapt.last = wk;
   const m = trMeasure();
   if (m.ready) {
+    T.adapt.pending = null; // an unanswered suggestion from an earlier week is out of date
     const floor = nut().profile?.sex === 'f' ? 1200 : 1500;
     const want = Math.max(floor, m.tdee + T.rate * KCAL_PER_KG / 7), diff = want - t.kcal;
     if (Math.abs(diff) < 80) T.adapt.hist.unshift({ wk, ok: true, tdee: Math.round(m.tdee), perWeek: m.perWeek });
@@ -269,10 +272,11 @@ views.trainer = () => {
     <p>${L2('<b>Training days</b> get more food and rest days less, while the week stays on target (from your Sunday plan).', '<b>Tréninkové dny</b> dostanou víc jídla a dny volna míň, týden ale zůstane v cíli (podle nedělního plánu).')}</p>
     <p>${L2('<b>Weigh yourself</b> 3 or more times a week in the morning. Single days jump around; the trend counts.', '<b>Važ se</b> 3× týdně nebo víc, ráno. Jednotlivé dny skáčou, počítá se trend.')}</p>
     <p>${L2('<b>Safety:</b> calories never go below a healthy minimum and weight loss stays at most 1 % of your weight a week.', '<b>Bezpečnost:</b> kalorie nikdy nejdou pod zdravé minimum a hubnutí je nejvýš 1 % váhy týdně.')}</p></div>`)}
+  ${recoveryLink()}
   </div>`;
 };
 
-/* ---------- Today: your trainer's orders ---------- */
+/* ---------- Tip of the day (coach card on Today) ---------- */
 const TR_TIPS = [
   ['Protein at every meal keeps you full and protects muscle.', 'Bílkoviny ke každému jídlu zasytí a chrání svaly.'],
   ['Weigh yourself in the morning, after the toilet, before eating.', 'Važ se ráno po záchodě a před jídlem.'],
@@ -289,60 +293,14 @@ const TR_TIPS = [
   ['Caffeine after 14:00 can hurt your sleep even if you fall asleep fine.', 'Kofein po 14:00 může zhoršit spánek, i když usneš v pohodě.'],
   ['Stress and poor sleep raise cravings. A walk helps both.', 'Stres a špatný spánek zvyšují chutě. Procházka pomůže obojímu.'],
 ];
-function trTodayCard(k) {
-  const T = state.trainer, isToday = k === dkey();
-  if (!T) return state.meta?.trInviteOff || !isToday ? '' : `<div class="card tr-invite no-tr"><span class="tr-ge">✦</span><span class="tr-it"><b>${L2('Get your personal plan', 'Získej svůj plán')}</b><span class="small muted">${L2('Goal, calories, training rhythm · 2 minutes', 'Cíl, kalorie, rytmus tréninku · 2 minuty')}</span></span>
-    <button class="btn sm primary" data-action="consult-start">${L2('Start', 'Začít')}</button><button class="icon-btn tr-x" data-action="tr-invite-off" aria-label="${L2('Hide', 'Skrýt')}">✕</button></div>`;
-  trCheck();
-  const t = dayTargets(k), tot = dayTotals(k), g = TR_GOALS[T.goal];
-  const rows = [];
-  const ss = planSessions(k).map((s, j) => ({ s, j })).filter(({ j }) => !isSkipped(k, j));
-  ss.forEach(({ s, j }) => rows.push((typeof woRow === 'function' && woRow(k, s, j)) || { ic: WK_ACTS[s.a]?.[0] || '🏋️', txt: `${planName(s)} · ${s.min} min`, done: planDone(k, j), act: `data-action="plan-done" data-date="${k}" data-i="${j}"` }));
-  const weekN = weekDays(weekKeyOf(k)).reduce((s, d) => s + planSessions(d).length, 0);
-  if (!weekN) rows.push({ ic: '🏋️', txt: L2(`Set up your training: ${T.days} workouts a week`, `Nastav si trénink: ${T.days} ${plCs(T.days, "trénink", "tréninky", "tréninků")} týdně`), done: null, act: 'data-href="#program"' });
-  else if (!ss.length) rows.push({ ic: '🌿', txt: L2('Rest day · an easy walk counts', 'Den volna · stačí lehká procházka'), done: null });
-  if (t) {
-    const left = t.kcal - tot.kcal, pl = Math.round(t.protein - tot.protein);
-    const done = tot.kcal >= t.kcal * 0.9 && tot.kcal <= t.kcal * 1.08 && tot.protein >= t.protein * 0.9;
-    rows.push({ ic: '🍽', txt: done ? L2('Food on target', 'Jídlo v cíli') : left > 0 ? L2(`${fmtKcal(left)} kcal left${pl > 0 ? ` · ${pl} g protein` : ''}`, `Zbývá ${fmtKcal(left)} kcal${pl > 0 ? ` · ${pl} g bílkovin` : ''}`) : L2(`${fmtKcal(-left)} kcal over`, `${fmtKcal(-left)} kcal navíc`), done, act: 'data-href="#meals"' });
-  }
-  const st = stepsOn(k) || 0;
-  rows.push({ ic: '👟', txt: `${fmtKcal(st)} / ${fmtKcal(stepsGoal())} ${L2('steps', 'kroků')}`, done: st >= stepsGoal(), act: 'data-action="act-steps"' });
-  const wt = waterTotal(k);
-  rows.push({ ic: '💧', txt: `${String(Math.round(wt / 100) / 10).replace('.', LANG === 'cs' ? ',' : '.')} / ${String(Math.round(waterGoal() / 100) / 10).replace('.', LANG === 'cs' ? ',' : '.')} l ${L2('water', 'vody')}`, done: wt >= waterGoal(), act: 'data-action="today-water"' });
-  const sh = sleepHours(k);
-  rows.push({ ic: '😴', txt: sh != null ? L2(`Slept ${fmtHM(sh)} · goal ${trDec(sleepGoal())} h`, `Spánek ${fmtHM(sh)} · cíl ${trDec(sleepGoal())} h`) : L2(`Sleep ${trDec(sleepGoal())} h tonight`, `Dnes v noci ${trDec(sleepGoal())} h spánku`), done: sh != null ? sh >= sleepGoal() - 0.25 : null, act: 'data-action="today-sleep"' });
-  const sp = typeof mpTodayRow === 'function' && mpTodayRow(k); if (sp) rows.push(sp);
-  const doneN = rows.filter(r => r.done).length, countN = rows.filter(r => r.done != null).length;
-  const tip = TR_TIPS[(daysBetween('2026-01-01', k) % TR_TIPS.length + TR_TIPS.length) % TR_TIPS.length];
-  return `<div class="card tr-today no-tr" style="--c:${g[1]}">
-    <div class="row tr-th"><a href="#trainer" class="tr-tl"><b>${L2('Your plan', 'Tvůj plán')}</b><span class="small muted">${g[0]} ${trGoalName(T.goal)} · ${L2('week', 'týden')} ${trWeek()}</span></a><span class="spacer"></span><span class="small muted num">${doneN}/${countN}</span></div>
-    ${T.adapt?.pending ? `<a href="#trainer" class="tr-flag">${icon('sparkles')} ${L2('New calorie target suggested', 'Navržen nový cíl kalorií')} ›</a>` : ''}
-    ${rows.map(r => `<button type="button" class="tr-o ${r.done ? 'done' : ''}" ${r.act || ''}><span class="tr-oi">${r.ic}</span><span class="tr-ot">${r.txt}</span>${r.done == null ? '' : `<span class="tr-ck">${r.done ? icon('check') : ''}</span>`}</button>`).join('')}
-    <div class="tr-tip">${icon('sparkles')}<span>${L2(tip[0], tip[1])}</span></div>
-  </div>`;
-}
-document.addEventListener('click', e => { const b = e.target.closest('.tr-o[data-href]'); if (b) location.hash = b.dataset.href; });
+const dayTip = k => L2(...TR_TIPS[(daysBetween('2026-01-01', k) % TR_TIPS.length + TR_TIPS.length) % TR_TIPS.length]);
 actions['tr-invite-off'] = () => { state.meta.trInviteOff = true; commit(); };
-{
-  const base = views.today;
-  views.today = () => {
-    const html = base(), k = todayDate, i = html.indexOf('<div class="quick-row q4');
-    const j = i < 0 ? -1 : html.indexOf('</div>', i);
-    return j < 0 ? html : html.slice(0, j + 6) + trTodayCard(k) + html.slice(j + 6);
-  };
-  Object.assign(views.today, base);
-}
 
 /* ---------- The coach knows the plan ---------- */
-{
-  const base = buildSnapshot;
-  buildSnapshot = function () {
-    const s = base(), T = state.trainer;
-    if (!T) return s;
-    return s + `\n\n## Trainer plan\nGoal: ${TR_GOALS[T.goal][2]}${T.goalWeight ? `, from ${T.startWeight} kg to ${T.goalWeight} kg by ${T.end}` : ''}; pace ${T.rate} kg/week; started ${T.start} (week ${trWeek()}). Training ${T.days}× a week, ${T.minutes} min, ${TR_EQUIP[T.equip][1]}, experience: ${TR_EXP[T.exp][0]}. Steps goal ${stepsGoal()}, sleep goal ${sleepGoal()} h.${T.adapt?.hist?.[0] ? ` Last weekly calorie check: ${T.adapt.hist[0].ok ? 'on track' : `${T.adapt.hist[0].from} → ${T.adapt.hist[0].to} kcal`}.` : ''}`;
-  };
-}
+SNAPSHOT_PARTS.push(() => {
+  const T = state.trainer, h = T?.adapt?.hist?.[0];
+  return T && ['## Trainer plan', `Goal: ${TR_GOALS[T.goal][2]}${T.goalWeight ? `, from ${T.startWeight} kg to ${T.goalWeight} kg by ${T.end}` : ''}; pace ${T.rate} kg/week; started ${T.start} (week ${trWeek()}). Training ${T.days}× a week, ${T.minutes} min, ${TR_EQUIP[T.equip][1]}, experience: ${TR_EXP[T.exp][0]}. Steps goal ${stepsGoal()}, sleep goal ${sleepGoal()} h.${h ? ` Last weekly calorie check: ${h.ok ? 'on track' : `${h.from} → ${h.to} kcal`}.` : ''}`];
+});
 
 /* ---------- Automatic daily backup (Android app): Documents/Formator/auto, the last 7 days ---------- */
 async function autoBackup() {
@@ -360,16 +318,5 @@ async function autoBackup() {
 }
 if (NATIVE) document.addEventListener('DOMContentLoaded', () => setTimeout(autoBackup, 4000));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(autoBackup, 2000); });
-{
-  const base = views.settings;
-  views.settings = () => {
-    const html = base(), T = state.trainer;
-    const row = setRow({ c: '#a3ff5e', ic: 'target', title: L2('Your plan', 'Tvůj plán'), sub: T ? `${trGoalName(T.goal)} · ${L2('week', 'týden')} ${trWeek()}` : L2('Not set yet', 'Zatím nenastaveno'), action: T ? 'tr-open' : 'consult-start' })
-      + (NATIVE ? setRow({ c: '#3dd9ff', ic: 'database', title: L2('Automatic backup', 'Automatická záloha'), sub: state.meta?.autoBackup ? L2(`Daily · last ${fmtDate(state.meta.autoBackup)} · Documents/Formator/auto`, `Denně · naposledy ${fmtDate(state.meta.autoBackup)} · Documents/Formator/auto`) : L2('Daily, to Documents/Formator/auto', 'Denně do Documents/Formator/auto'), action: 'auto-backup-now' }) : '');
-    const i = html.indexOf('<button type="button" class="set-row');
-    return i < 0 ? html + row : html.slice(0, i) + row + html.slice(i);
-  };
-  Object.assign(views.settings, base);
-}
 actions['tr-open'] = () => { location.hash = '#trainer'; };
 actions['auto-backup-now'] = async () => { state.meta.autoBackup = null; await autoBackup(); render(); toast(state.meta.autoBackup ? L2('Backup saved ✓', 'Záloha uložena ✓') : L2('Backup failed', 'Záloha se nepovedla')); };
