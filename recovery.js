@@ -261,3 +261,16 @@ if (typeof LN === 'function' && LN()) document.addEventListener('DOMContentLoade
     return s + '\n\n## Recovery\n' + L.join('\n');
   };
 }
+
+// Ways in: Your plan, Training and Settings.
+{
+  const link = () => `<a class="card wo-link no-tr" href="#recovery"><span class="wo-ni" style="background:rgba(139,135,247,.14)">🌙</span><span style="flex:1"><b>${L2('Recovery', 'Regenerace')}</b><br><span class="small muted">${L2('Readiness, sleep coach, breathing, sick or travel mode', 'Připravenost, spánek, dýchání, nemoc nebo cestování')}</span></span>${icon('right', 'chev')}</a>`;
+  for (const r of ['trainer', 'program']) {
+    const base = views[r];
+    views[r] = () => { const html = base(); return progEdit && r === 'program' ? html : html.replace(/<\/div>\s*$/, link() + '</div>'); };
+    Object.assign(views[r], base);
+  }
+  const sb = views.settings;
+  views.settings = () => { const html = sb(), row = setRow({ c: '#8b87f7', ic: 'moon', title: L2('Recovery', 'Regenerace'), sub: L2('Readiness, sleep coach, breathing, life modes', 'Připravenost, spánek, dýchání, režimy'), href: '#recovery' }), i = html.indexOf('<button type="button" class="set-row'); return i < 0 ? html + row : html.slice(0, i) + row + html.slice(i); };
+  Object.assign(views.settings, sb);
+}
