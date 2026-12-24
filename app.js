@@ -65,6 +65,7 @@ function normalize(s) {
     weeks: s.weeks && typeof s.weeks === 'object' && !Array.isArray(s.weeks) ? s.weeks : {}, // weekly plans by Monday: goals, tasks, training changes
     coachChats: Array.isArray(s.coachChats) ? s.coachChats : [], // saved earlier coach chats, newest first
     reports: s.reports && typeof s.reports === 'object' ? s.reports : {},
+    trainer: s.trainer && typeof s.trainer === 'object' && !Array.isArray(s.trainer) ? s.trainer : null, // the trainer plan (trainer.js)
     nutrition: {
       profile: null, targets: null, foods: [], meals: [], log: {}, weight: {}, water: {}, waterGoal: null,
       ...(s.nutrition && typeof s.nutrition === 'object' ? s.nutrition : {}),
