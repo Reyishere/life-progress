@@ -138,7 +138,7 @@ function trTiles(o) {
   const tile = (ic, col, label, big, sub, act = '') => `<${act ? `button type="button" data-action="${act}"` : 'div'} class="card tr-tile" style="--c:${col}"><span class="tr-ti">${icon(ic)}</span><span class="small muted">${label}</span><b class="num">${big}</b><small class="muted">${sub}</small></${act ? 'button' : 'div'}>`;
   return `<div class="tr-tiles">
     ${tile('utensils', '#ff8a3d', L2('Eat', 'Jez'), `${fmtKcal(o.kcal)} kcal`, `${o.protein} g ${L2('protein', 'bílkovin')}`, o.kcalAct)}
-    ${tile('activity', '#ff5c7a', L2('Train', 'Trénuj'), `${o.days}× ${L2('a week', 'týdně')}`, `${o.minutes} min · ${L2(TR_EQUIP[o.equip][1], TR_EQUIP[o.equip][2])}`)}
+    ${tile('activity', '#ff5c7a', L2('Train', 'Trénuj'), `${o.days}× ${L2('a week', 'týdně')}`, `${o.minutes} min · ${L2(TR_EQUIP[o.equip][1], TR_EQUIP[o.equip][2])}`, o.kcalAct ? 'wo-program' : '')}
     ${tile('steps', '#8b87f7', L2('Move', 'Hýbej se'), fmtKcal(o.steps), L2('steps a day', 'kroků denně'))}
     ${tile('moon', '#3dd9ff', L2('Sleep', 'Spi'), `${trDec(o.sleep)} h`, L2('a night', 'za noc'))}
   </div>`;
@@ -297,9 +297,9 @@ function trTodayCard(k) {
   const t = dayTargets(k), tot = dayTotals(k), g = TR_GOALS[T.goal];
   const rows = [];
   const ss = planSessions(k).map((s, j) => ({ s, j })).filter(({ j }) => !isSkipped(k, j));
-  ss.forEach(({ s, j }) => rows.push({ ic: WK_ACTS[s.a]?.[0] || '🏋️', txt: `${planName(s)} · ${s.min} min`, done: planDone(k, j), act: `data-action="plan-done" data-date="${k}" data-i="${j}"` }));
+  ss.forEach(({ s, j }) => rows.push((typeof woRow === 'function' && woRow(k, s, j)) || { ic: WK_ACTS[s.a]?.[0] || '🏋️', txt: `${planName(s)} · ${s.min} min`, done: planDone(k, j), act: `data-action="plan-done" data-date="${k}" data-i="${j}"` }));
   const weekN = weekDays(weekKeyOf(k)).reduce((s, d) => s + planSessions(d).length, 0);
-  if (!weekN) rows.push({ ic: '🏋️', txt: L2(`${T.days} workouts this week · pick the days`, `${T.days} ${plCs(T.days, "trénink", "tréninky", "tréninků")} tento týden · vyber dny`), done: null, act: 'data-href="#week"' });
+  if (!weekN) rows.push({ ic: '🏋️', txt: L2(`Set up your training: ${T.days} workouts a week`, `Nastav si trénink: ${T.days} ${plCs(T.days, "trénink", "tréninky", "tréninků")} týdně`), done: null, act: 'data-href="#program"' });
   else if (!ss.length) rows.push({ ic: '🌿', txt: L2('Rest day · an easy walk counts', 'Den volna · stačí lehká procházka'), done: null });
   if (t) {
     const left = t.kcal - tot.kcal, pl = Math.round(t.protein - tot.protein);

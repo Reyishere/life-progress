@@ -66,6 +66,7 @@ function normalize(s) {
     coachChats: Array.isArray(s.coachChats) ? s.coachChats : [], // saved earlier coach chats, newest first
     reports: s.reports && typeof s.reports === 'object' ? s.reports : {},
     trainer: s.trainer && typeof s.trainer === 'object' && !Array.isArray(s.trainer) ? s.trainer : null, // the trainer plan (trainer.js)
+    training: s.training && typeof s.training === 'object' && !Array.isArray(s.training) ? s.training : null, // program, workouts, lifts, running plan (workout.js)
     nutrition: {
       profile: null, targets: null, foods: [], meals: [], log: {}, weight: {}, water: {}, waterGoal: null,
       ...(s.nutrition && typeof s.nutrition === 'object' ? s.nutrition : {}),
