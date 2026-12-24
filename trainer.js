@@ -304,7 +304,7 @@ function trTodayCard(k) {
   if (t) {
     const left = t.kcal - tot.kcal, pl = Math.round(t.protein - tot.protein);
     const done = tot.kcal >= t.kcal * 0.9 && tot.kcal <= t.kcal * 1.08 && tot.protein >= t.protein * 0.9;
-    rows.push({ ic: '🍽', txt: done ? L2('Food on target', 'Jídlo v cíli') : left > 0 ? L2(`${fmtKcal(left)} kcal left${pl > 0 ? ` · ${pl} g protein` : ''}`, `Zbývá ${fmtKcal(left)} kcal${pl > 0 ? ` · ${pl} g bílkovin` : ''}`) : L2(`${fmtKcal(-left)} kcal over`, `${fmtKcal(-left)} kcal navíc`), done, act: 'data-href="#food"' });
+    rows.push({ ic: '🍽', txt: done ? L2('Food on target', 'Jídlo v cíli') : left > 0 ? L2(`${fmtKcal(left)} kcal left${pl > 0 ? ` · ${pl} g protein` : ''}`, `Zbývá ${fmtKcal(left)} kcal${pl > 0 ? ` · ${pl} g bílkovin` : ''}`) : L2(`${fmtKcal(-left)} kcal over`, `${fmtKcal(-left)} kcal navíc`), done, act: 'data-href="#meals"' });
   }
   const st = stepsOn(k) || 0;
   rows.push({ ic: '👟', txt: `${fmtKcal(st)} / ${fmtKcal(stepsGoal())} ${L2('steps', 'kroků')}`, done: st >= stepsGoal(), act: 'data-action="act-steps"' });
@@ -312,6 +312,7 @@ function trTodayCard(k) {
   rows.push({ ic: '💧', txt: `${String(Math.round(wt / 100) / 10).replace('.', LANG === 'cs' ? ',' : '.')} / ${String(Math.round(waterGoal() / 100) / 10).replace('.', LANG === 'cs' ? ',' : '.')} l ${L2('water', 'vody')}`, done: wt >= waterGoal(), act: 'data-action="today-water"' });
   const sh = sleepHours(k);
   rows.push({ ic: '😴', txt: sh != null ? L2(`Slept ${fmtHM(sh)} · goal ${trDec(sleepGoal())} h`, `Spánek ${fmtHM(sh)} · cíl ${trDec(sleepGoal())} h`) : L2(`Sleep ${trDec(sleepGoal())} h tonight`, `Dnes v noci ${trDec(sleepGoal())} h spánku`), done: sh != null ? sh >= sleepGoal() - 0.25 : null, act: 'data-action="today-sleep"' });
+  const sp = typeof mpTodayRow === 'function' && mpTodayRow(k); if (sp) rows.push(sp);
   const doneN = rows.filter(r => r.done).length, countN = rows.filter(r => r.done != null).length;
   const tip = TR_TIPS[(daysBetween('2026-01-01', k) % TR_TIPS.length + TR_TIPS.length) % TR_TIPS.length];
   return `<div class="card tr-today no-tr" style="--c:${g[1]}">
