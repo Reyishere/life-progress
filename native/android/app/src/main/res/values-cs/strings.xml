@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="w_water">+250 ml</string>
+    <string name="w_food">+ Jídlo</string>
+    <string name="w_voice">🎤 Řekni</string>
+    <string name="w_desc">Dnešní kalorie, bílkoviny, voda a kroky</string>
+</resources>

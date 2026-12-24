@@ -4,4 +4,8 @@
     <string name="title_activity_main">Formator</string>
     <string name="package_name">io.github.reyishere.lifeprogress</string>
     <string name="custom_url_scheme">io.github.reyishere.lifeprogress</string>
+    <string name="w_water">+250 ml</string>
+    <string name="w_food">+ Food</string>
+    <string name="w_voice">🎤 Say it</string>
+    <string name="w_desc">Today\'s calories, protein, water and steps</string>
 </resources>

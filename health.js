@@ -108,7 +108,9 @@ async function hcSync(loud = false, quick = false) {
       const type = hcCardioType(w.workoutType), t = CARDIO.find(c => c.id === type);
       const km = w.totalDistance > 50 ? r1(w.totalDistance / 1000) : null;
       const kcal = w.totalEnergyBurned > 0 ? Math.round(w.totalEnergyBurned) : Math.round(t.met * (latestWeight() || 75) * min / 60);
-      (a.cardio[dkey(new Date(w.startDate))] ||= []).push({ id, type, min, km, kcal, hc: true });
+      const day = dkey(new Date(w.startDate)), mine = type === 'run' && (a.cardio[day] || []).find(c => c.type === 'run' && !c.hc && !c.km);
+      if (mine) { mine.km = km; mine.hcId = id; got.workouts++; continue; } // the same run, logged by the running plan: add the distance only
+      (a.cardio[day] ||= []).push({ id, type, min, km, kcal, hc: true });
       got.workouts++;
     }
     hcSave({ ...hcState(), seen: [...seen].slice(-500) });
